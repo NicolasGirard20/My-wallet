@@ -31,8 +31,11 @@ export async function getCheckingAccounts(userId: number) {
         checkingAccountId: true,
         kind: true,
         amount: true,
+        description: true,
       },
     })
+
+    const savingsOrInvRe = /^(Inversión inicial en |Aporte a |Retiro de |Depósito a |Extracción de )/
 
     // Calculate transfers from and to per account
     const transfers = await prisma.accountTransfer.findMany({
@@ -58,6 +61,7 @@ export async function getCheckingAccounts(userId: number) {
 
     for (const t of txs) {
       if (!t.checkingAccountId) continue
+      if (savingsOrInvRe.test(t.description)) continue
       const current = balanceMap.get(t.checkingAccountId) ?? 0
       if (t.kind === "income") {
         balanceMap.set(t.checkingAccountId, current + t.amount)
@@ -245,5 +249,22 @@ export async function getAccountTransfers(userId: number) {
   } catch (error) {
     logger.error("getAccountTransfers failed:", error)
     throw new Error("Error al obtener las transferencias")
+  }
+}
+
+export async function deleteAccountTransfer(id: number, userId: number) {
+  try {
+    const existing = await prisma.accountTransfer.findFirst({
+      where: { id, userId },
+    })
+    if (!existing) {
+      throw new Error("Transferencia no encontrada")
+    }
+    return await prisma.accountTransfer.delete({
+      where: { id },
+    })
+  } catch (error) {
+    logger.error("deleteAccountTransfer failed:", error)
+    throw new Error("Error al eliminar la transferencia")
   }
 }

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Home, PiggyBank, Target, TrendingUp, type LucideIcon } from "lucide-react"
+import { ArrowLeftRight, Home, PiggyBank, Tags, Target, TrendingUp, type LucideIcon } from "lucide-react"
 
 export interface NavItem {
   label: string
@@ -37,5 +37,11 @@ export const navItems: NavItem[] = [
     href: "/inversiones",
     icon: TrendingUp,
     match: (p) => p.startsWith("/inversiones"),
+  },
+  {
+    label: "Categorías",
+    href: "/categorias",
+    icon: Tags,
+    match: (p) => p.startsWith("/categorias"),
   },
 ]

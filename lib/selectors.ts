@@ -1,4 +1,13 @@
-import type { Budget, BudgetConsumption, BudgetStatus, Category, Currency, Transaction } from "./types"
+import type {
+  AccountTransfer,
+  Budget,
+  BudgetConsumption,
+  BudgetStatus,
+  Category,
+  CheckingAccount,
+  Currency,
+  Transaction,
+} from "./types"
 
 export type ConvertFn = (amount: number, from: Currency) => number
 
@@ -291,4 +300,109 @@ export function calculateBudgetConsumption(
     percentage,
     status,
   }
+}
+
+export type CurrencyConverter = (amount: number, from: Currency, to: Currency) => number
+
+/**
+ * Computes each checking account's current balance in its own native currency:
+ * initialBalance + income - expense (excluding savings/investments) + incoming transfers - outgoing transfers.
+ */
+export function computeCheckingAccountBalances(
+  accounts: CheckingAccount[],
+  transactions: Transaction[],
+  transfers: AccountTransfer[],
+  categories: Category[],
+  convertCurrency?: CurrencyConverter,
+): Map<number, number> {
+  const balanceMap = new Map<number, number>()
+  const accCurrencyMap = new Map<number, Currency>()
+
+  for (const acc of accounts) {
+    balanceMap.set(acc.id, acc.initialBalance)
+    accCurrencyMap.set(acc.id, acc.currency)
+  }
+
+  for (const t of transactions) {
+    if (!t.checkingAccountId) continue
+    const accCurrency = accCurrencyMap.get(t.checkingAccountId)
+    if (!accCurrency) continue
+    if (isSavingsOrInvestmentTransaction(t, categories)) continue
+
+    const amount = convertCurrency ? convertCurrency(t.amount, t.currency, accCurrency) : t.amount
+    const current = balanceMap.get(t.checkingAccountId) ?? 0
+    balanceMap.set(
+      t.checkingAccountId,
+      t.kind === "income" ? current + amount : current - amount,
+    )
+  }
+
+  for (const tr of transfers) {
+    const srcBal = balanceMap.get(tr.sourceAccountId)
+    if (srcBal !== undefined) {
+      balanceMap.set(tr.sourceAccountId, srcBal - tr.sourceAmount)
+    }
+    const tgtBal = balanceMap.get(tr.targetAccountId)
+    if (tgtBal !== undefined) {
+      balanceMap.set(tr.targetAccountId, tgtBal + tr.targetAmount)
+    }
+  }
+
+  return balanceMap
+}
+
+/**
+ * Computes the consolidated balance in display currency for either a specific account or all accounts ("all").
+ * Includes initialBalance, non-savings/investment transactions, and account transfers.
+ */
+export function computeConsolidatedBalance(params: {
+  accounts: CheckingAccount[]
+  selectedAccountId: number | "all"
+  transactions: Transaction[]
+  transfers: AccountTransfer[]
+  categories: Category[]
+  convert: ConvertFn
+}): number {
+  const { accounts, selectedAccountId, transactions, transfers, categories, convert } = params
+  const accountMap = new Map(accounts.map((a) => [a.id, a]))
+
+  let total = 0
+
+  if (selectedAccountId === "all") {
+    for (const acc of accounts) {
+      total += convert(acc.initialBalance, acc.currency)
+    }
+    for (const t of transactions) {
+      if (isSavingsOrInvestmentTransaction(t, categories)) continue
+      const amt = convert(t.amount, t.currency)
+      total += t.kind === "income" ? amt : -amt
+    }
+    for (const tr of transfers) {
+      const src = accountMap.get(tr.sourceAccountId)
+      const tgt = accountMap.get(tr.targetAccountId)
+      if (src) total -= convert(tr.sourceAmount, src.currency)
+      if (tgt) total += convert(tr.targetAmount, tgt.currency)
+    }
+    return total
+  }
+
+  const acc = accountMap.get(selectedAccountId)
+  if (!acc) return 0
+
+  total += convert(acc.initialBalance, acc.currency)
+  for (const t of transactions) {
+    if (t.checkingAccountId !== selectedAccountId) continue
+    if (isSavingsOrInvestmentTransaction(t, categories)) continue
+    const amt = convert(t.amount, t.currency)
+    total += t.kind === "income" ? amt : -amt
+  }
+  for (const tr of transfers) {
+    if (tr.sourceAccountId === selectedAccountId) {
+      total -= convert(tr.sourceAmount, acc.currency)
+    }
+    if (tr.targetAccountId === selectedAccountId) {
+      total += convert(tr.targetAmount, acc.currency)
+    }
+  }
+  return total
 }

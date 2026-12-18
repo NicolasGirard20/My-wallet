@@ -32,6 +32,8 @@ import {
   updateCheckingAccountAction,
   deleteCheckingAccountAction,
   createAccountTransferAction,
+  getAccountTransfersAction,
+  deleteAccountTransferAction,
 } from "@/app/actions/checking-accounts"
 import {
   getBudgetsAction,
@@ -52,6 +54,7 @@ import type {
   Currency,
 } from "@/lib/types"
 import { logger } from "@/app/imports/dev"
+import { computeCheckingAccountBalances } from "@/lib/selectors"
 
 interface DataContextValue {
   loading: boolean
@@ -63,6 +66,7 @@ interface DataContextValue {
   investments: Investment[]
   allInvestments: Investment[]
   checkingAccounts: CheckingAccount[]
+  accountTransfers: AccountTransfer[]
   selectedAccountId: number | "all"
   setSelectedAccountId: (id: number | "all") => void
   activeAccount: CheckingAccount | null
@@ -108,6 +112,7 @@ interface DataContextValue {
     date?: string
     description?: string
   }) => Promise<AccountTransfer>
+  deleteTransfer: (id: number) => Promise<void>
   refreshCheckingAccounts: () => Promise<void>
 
   addCategory: (name: string, kind: TransactionKind, color: string) => Promise<Category>
@@ -142,12 +147,13 @@ const DataContext = createContext<DataContextValue | null>(null)
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, hydrated: authHydrated, username } = useAuth()
-  const { currency } = useCurrency()
+  const { currency, rate } = useCurrency()
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [savings, setSavings] = useState<SavingGoal[]>([])
   const [investments, setInvestments] = useState<Investment[]>([])
-  const [checkingAccounts, setCheckingAccounts] = useState<CheckingAccount[]>([])
+  const [rawCheckingAccounts, setRawCheckingAccounts] = useState<CheckingAccount[]>([])
+  const [accountTransfers, setAccountTransfers] = useState<AccountTransfer[]>([])
   const [budgets, setBudgets] = useState<Budget[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<number | "all">("all")
   const [loading, setLoading] = useState(false)
@@ -161,6 +167,27 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return transactions.filter((t) => t.checkingAccountId === selectedAccountId)
   }, [transactions, selectedAccountId])
 
+  const checkingAccounts = useMemo(() => {
+    const tasa = rate ? (rate.compra + rate.venta) / 2 : 0
+    const convertBetween = (amount: number, from: Currency, to: Currency): number => {
+      if (from === to || !Number.isFinite(tasa) || tasa <= 0) return amount
+      if (from === "USD" && to === "ARS") return amount * tasa
+      if (from === "ARS" && to === "USD") return amount / tasa
+      return amount
+    }
+    const balances = computeCheckingAccountBalances(
+      rawCheckingAccounts,
+      transactions,
+      accountTransfers,
+      categories,
+      convertBetween,
+    )
+    return rawCheckingAccounts.map((acc) => ({
+      ...acc,
+      currentBalance: balances.get(acc.id) ?? acc.initialBalance,
+    }))
+  }, [rawCheckingAccounts, transactions, accountTransfers, categories, rate])
+
   const activeAccount = useMemo(() => {
     if (selectedAccountId === "all") return null
     return checkingAccounts.find((a) => a.id === selectedAccountId) ?? null
@@ -169,19 +196,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const loadAllData = useCallback(async () => {
     setLoading(true)
     try {
-      const [cats, txs, sav, invs, accs, bdgs] = await Promise.all([
+      const [cats, txs, sav, invs, accs, trs, bdgs] = await Promise.all([
         getCategoriesAction(),
         getTransactionsAction(),
         getSavingGoalsAction(),
         getInvestmentsAction(),
         getCheckingAccountsAction(),
+        getAccountTransfersAction(),
         getBudgetsAction(),
       ])
       setCategories(cats)
       setTransactions(txs)
       setSavings(sav)
       setInvestments(invs)
-      setCheckingAccounts(accs)
+      setRawCheckingAccounts(accs)
+      setAccountTransfers(trs)
       setBudgets(bdgs)
     } catch (error) {
       logger.error("loadAllData failed:", error)
@@ -198,6 +227,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setCategories([])
       setSavings([])
       setInvestments([])
+      setRawCheckingAccounts([])
+      setAccountTransfers([])
       setBudgets([])
       loadedRef.current = false
       return
@@ -215,8 +246,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [authHydrated, isAuthenticated, loadAllData, username])
 
   const refreshCheckingAccounts = useCallback(async () => {
-    const accs = await getCheckingAccountsAction()
-    setCheckingAccounts(accs)
+    const [accs, trs] = await Promise.all([
+      getCheckingAccountsAction(),
+      getAccountTransfersAction(),
+    ])
+    setRawCheckingAccounts(accs)
+    setAccountTransfers(trs)
   }, [])
 
   const addTransaction = useCallback(
@@ -242,7 +277,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         getCheckingAccountsAction(),
       ])
       setTransactions(txs)
-      setCheckingAccounts(accs)
+      setRawCheckingAccounts(accs)
     },
     [checkingAccounts, currency, selectedAccountId],
   )
@@ -266,7 +301,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         getCheckingAccountsAction(),
       ])
       setTransactions(freshTxs)
-      setCheckingAccounts(freshAccs)
+      setRawCheckingAccounts(freshAccs)
     },
     [currency, selectedAccountId],
   )
@@ -293,7 +328,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         getInvestmentsAction(),
       ])
       setTransactions(txs)
-      setCheckingAccounts(freshAccs)
+      setRawCheckingAccounts(freshAccs)
       setSavings(sav)
       setInvestments(invs)
     },
@@ -309,7 +344,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       getInvestmentsAction(),
     ])
     setTransactions(txs)
-    setCheckingAccounts(freshAccs)
+    setRawCheckingAccounts(freshAccs)
     setSavings(sav)
     setInvestments(invs)
   }, [])
@@ -348,6 +383,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const transfer = await createAccountTransferAction(data)
       await refreshCheckingAccounts()
       return transfer
+    },
+    [refreshCheckingAccounts],
+  )
+
+  const deleteTransfer = useCallback(
+    async (id: number) => {
+      await deleteAccountTransferAction(id)
+      await refreshCheckingAccounts()
     },
     [refreshCheckingAccounts],
   )
@@ -398,7 +441,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       ])
       setSavings(sav)
       setTransactions(txs)
-      setCheckingAccounts(accs)
+      setRawCheckingAccounts(accs)
     },
     [currency],
   )
@@ -425,7 +468,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       ])
       setSavings(sav)
       setTransactions(txs)
-      setCheckingAccounts(accs)
+      setRawCheckingAccounts(accs)
     },
     [],
   )
@@ -439,7 +482,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     ])
     setSavings(sav)
     setTransactions(txs)
-    setCheckingAccounts(accs)
+    setRawCheckingAccounts(accs)
   }, [])
 
   const addInvestment = useCallback(
@@ -458,7 +501,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       ])
       setInvestments(invs)
       setTransactions(txs)
-      setCheckingAccounts(accs)
+      setRawCheckingAccounts(accs)
     },
     [currency],
   )
@@ -473,7 +516,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       ])
       setInvestments(invs)
       setTransactions(txs)
-      setCheckingAccounts(accs)
+      setRawCheckingAccounts(accs)
     },
     [],
   )
@@ -487,7 +530,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     ])
     setInvestments(invs)
     setTransactions(txs)
-    setCheckingAccounts(accs)
+    setRawCheckingAccounts(accs)
   }, [])
 
   const addContribution = useCallback(
@@ -506,7 +549,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       ])
       setInvestments(invs)
       setTransactions(txs)
-      setCheckingAccounts(accs)
+      setRawCheckingAccounts(accs)
     },
     [currency],
   )
@@ -567,6 +610,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       investments,
       allInvestments: investments,
       checkingAccounts,
+      accountTransfers,
       selectedAccountId,
       setSelectedAccountId,
       activeAccount,
@@ -582,6 +626,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       updateCheckingAccount,
       deleteCheckingAccount,
       createTransfer,
+      deleteTransfer,
       refreshCheckingAccounts,
       addCategory,
       updateCategory,
@@ -607,6 +652,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       savings,
       investments,
       checkingAccounts,
+      accountTransfers,
       selectedAccountId,
       activeAccount,
       budgets,
@@ -621,6 +667,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       updateCheckingAccount,
       deleteCheckingAccount,
       createTransfer,
+      deleteTransfer,
       refreshCheckingAccounts,
       addCategory,
       updateCategory,

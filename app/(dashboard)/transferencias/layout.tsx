@@ -17,6 +17,7 @@ export default function TransferenciasLayout({ children }: { children: React.Rea
   const tabs = [
     { href: "/transferencias/ingresos", label: "Ingresos" },
     { href: "/transferencias/gastos", label: "Gastos" },
+    { href: "/transferencias/entre-cuentas", label: "Entre cuentas" },
   ]
 
   return (
@@ -32,7 +33,7 @@ export default function TransferenciasLayout({ children }: { children: React.Rea
         }
       />
 
-      <nav className="inline-flex rounded-lg border bg-muted/40 p-1">
+      <nav className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto rounded-lg border bg-muted/40 p-1">
         {tabs.map((tab) => {
           const active = pathname === tab.href
           return (
@@ -40,7 +41,7 @@ export default function TransferenciasLayout({ children }: { children: React.Rea
               key={tab.href}
               href={tab.href}
               className={cn(
-                "rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                "rounded-md px-3 py-2 text-center text-sm font-medium transition-colors",
                 active
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",

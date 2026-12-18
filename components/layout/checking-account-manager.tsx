@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   ArrowLeftRight,
   Check,
@@ -9,7 +9,6 @@ import {
   Pencil,
   Plus,
   Trash2,
-  AlertTriangle,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -53,6 +52,12 @@ export function CheckingAccountManager({
   const { convert, rate } = useCurrency()
 
   const [activeTab, setActiveTab] = useState<string>(initialTab)
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab(initialTab)
+    }
+  }, [open, initialTab])
   const [isCreating, setIsCreating] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
 
@@ -63,7 +68,6 @@ export function CheckingAccountManager({
   const [cbuOrAlias, setCbuOrAlias] = useState("")
   const [accountCurrency, setAccountCurrency] = useState<Currency>("ARS")
   const [initialBalance, setInitialBalance] = useState("0")
-  const [overdraftLimit, setOverdraftLimit] = useState("0")
   const [color, setColor] = useState(CHART_COLORS[0])
   const [isDefault, setIsDefault] = useState(false)
 
@@ -83,7 +87,6 @@ export function CheckingAccountManager({
     setCbuOrAlias("")
     setAccountCurrency("ARS")
     setInitialBalance("0")
-    setOverdraftLimit("0")
     setColor(CHART_COLORS[0])
     setIsDefault(false)
     setIsCreating(false)
@@ -104,7 +107,6 @@ export function CheckingAccountManager({
     setCbuOrAlias(acc.cbuOrAlias ?? "")
     setAccountCurrency(acc.currency)
     setInitialBalance(String(acc.initialBalance))
-    setOverdraftLimit(String(acc.overdraftLimit))
     setColor(acc.color)
     setIsDefault(acc.isDefault)
   }
@@ -117,12 +119,6 @@ export function CheckingAccountManager({
     }
 
     const initBal = Number(initialBalance) || 0
-    const odLimit = Number(overdraftLimit) || 0
-
-    if (odLimit < 0) {
-      toast.error("El límite de descubierto no puede ser negativo")
-      return
-    }
 
     try {
       if (editingId !== null) {
@@ -133,7 +129,6 @@ export function CheckingAccountManager({
           cbuOrAlias: cbuOrAlias.trim() || undefined,
           currency: accountCurrency,
           initialBalance: initBal,
-          overdraftLimit: odLimit,
           color,
           isDefault,
         })
@@ -146,7 +141,6 @@ export function CheckingAccountManager({
           cbuOrAlias: cbuOrAlias.trim() || undefined,
           currency: accountCurrency,
           initialBalance: initBal,
-          overdraftLimit: odLimit,
           color,
           isDefault: checkingAccounts.length === 0 ? true : isDefault,
         })
@@ -239,7 +233,7 @@ export function CheckingAccountManager({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-4 sm:p-6 overflow-hidden">
+        <DialogContent className="w-[95vw] sm:w-[80vw] md:w-[65vw] lg:w-[50vw] sm:max-w-none max-h-[90vh] flex flex-col p-4 sm:p-6 overflow-hidden">
           <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <Landmark className="size-5 text-primary" />
@@ -285,8 +279,6 @@ export function CheckingAccountManager({
                       checkingAccounts.map((acc) => {
                         const bal = acc.currentBalance ?? acc.initialBalance
                         const isNegative = bal < 0
-                        const isOverdrawn = isNegative && Math.abs(bal) <= acc.overdraftLimit
-                        const isOverExceeded = isNegative && Math.abs(bal) > acc.overdraftLimit
 
                         return (
                           <div
@@ -317,9 +309,6 @@ export function CheckingAccountManager({
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
                                   {acc.bankName && <span>{acc.bankName}</span>}
                                   {acc.cbuOrAlias && <span>• Alias/CBU: {acc.cbuOrAlias}</span>}
-                                  {acc.overdraftLimit > 0 && (
-                                    <span>• Descubierto: ${acc.overdraftLimit.toLocaleString("es-AR")}</span>
-                                  )}
                                 </div>
                               </div>
                             </div>
@@ -331,18 +320,6 @@ export function CheckingAccountManager({
                                   from={acc.currency}
                                   className={cn("text-sm font-bold block", isNegative && "text-destructive")}
                                 />
-                                {isOverdrawn && (
-                                  <span className="flex items-center gap-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                                    <AlertTriangle className="size-3" />
-                                    Bajo descubierto
-                                  </span>
-                                )}
-                                {isOverExceeded && (
-                                  <span className="flex items-center gap-1 text-[10px] font-bold text-destructive">
-                                    <AlertTriangle className="size-3" />
-                                    Descubierto excedido
-                                  </span>
-                                )}
                               </div>
 
                               <div className="flex items-center gap-1">
@@ -440,23 +417,6 @@ export function CheckingAccountManager({
                         value={initialBalance}
                         onChange={(e) => setInitialBalance(e.target.value)}
                       />
-                    </div>
-
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="text-xs font-medium">
-                        Límite de Descubierto Acordado ({accountCurrency})
-                      </label>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="any"
-                        placeholder="0.00"
-                        value={overdraftLimit}
-                        onChange={(e) => setOverdraftLimit(e.target.value)}
-                      />
-                      <span className="text-[10px] text-muted-foreground block">
-                        Monto máximo que permite el banco girar en descubierto (saldo negativo).
-                      </span>
                     </div>
 
                     <div className="space-y-1 sm:col-span-2">

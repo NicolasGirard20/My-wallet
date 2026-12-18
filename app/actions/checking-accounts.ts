@@ -234,3 +234,16 @@ export async function getAccountTransfersAction(): Promise<AccountTransfer[]> {
     throw new Error("Error al obtener las transferencias")
   }
 }
+
+export async function deleteAccountTransferAction(id: number): Promise<void> {
+  try {
+    const session = await requireSession()
+    if (!Number.isInteger(id)) {
+      throw new Error("ID inválido")
+    }
+    await service.deleteAccountTransfer(id, session.userId)
+  } catch (error) {
+    logger.error("deleteAccountTransferAction failed:", error)
+    throw new Error("Error al eliminar la transferencia")
+  }
+}

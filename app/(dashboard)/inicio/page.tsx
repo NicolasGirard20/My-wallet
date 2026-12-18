@@ -14,6 +14,7 @@ import { useCurrency } from "@/context/currency-context"
 import { useData } from "@/context/data-context"
 import {
   categoryBreakdownCrossCurrency,
+  computeConsolidatedBalance,
   isSavingsOrInvestmentTransaction,
   monthlySeriesCrossCurrency,
   totalsCrossCurrency,
@@ -37,6 +38,8 @@ export default function InicioPage() {
     categories,
     allSavings,
     allInvestments,
+    checkingAccounts,
+    accountTransfers,
     activeAccount,
     selectedAccountId,
     getCategory,
@@ -56,7 +59,27 @@ export default function InicioPage() {
     })
   }, [currentTxs, categories, period])
 
-  const { income, expense, balance } = totalsCrossCurrency(rangedTransactions, convert, categories)
+  const { income, expense } = totalsCrossCurrency(rangedTransactions, convert, categories)
+  const rangedTransfers = useMemo(() => {
+    if (period.mode !== "range") return accountTransfers
+    return accountTransfers.filter((tr) => {
+      const d = tr.date.slice(0, 10)
+      return d >= period.from && d <= period.to
+    })
+  }, [accountTransfers, period])
+
+  const balance = useMemo(
+    () =>
+      computeConsolidatedBalance({
+        accounts: checkingAccounts,
+        selectedAccountId,
+        transactions: rangedTransactions,
+        transfers: rangedTransfers,
+        categories,
+        convert,
+      }),
+    [checkingAccounts, selectedAccountId, rangedTransactions, rangedTransfers, categories, convert],
+  )
   const monthly = monthlySeriesCrossCurrency(
     rangedTransactions,
     convert,

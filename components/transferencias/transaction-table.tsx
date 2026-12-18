@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { PencilIcon, Trash2Icon, SearchIcon, ArrowUpDownIcon, CheckIcon, Download } from "lucide-react"
+import { PencilIcon, Trash2Icon, SearchIcon, ArrowUpDownIcon, Download, ChevronDownIcon } from "lucide-react"
 
 import {
   Table,
@@ -36,19 +36,98 @@ import type { Category, Transaction, TransactionKind } from "@/lib/types"
 
 type SortKey = "date" | "amount"
 
+export function CategoryFilterDropdown({
+  kind,
+  selectedCategories,
+  onChange,
+  className,
+}: {
+  kind: TransactionKind
+  selectedCategories: Set<number>
+  onChange: (next: Set<number>) => void
+  className?: string
+}) {
+  const { categories } = useData()
+  const kindCategories = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind])
+
+  const catMap = useMemo(() => {
+    const m = new Map<number, Category>()
+    categories.forEach((c) => m.set(c.id, c))
+    return m
+  }, [categories])
+
+  const label = useMemo(() => {
+    if (selectedCategories.size === 0) return "Todas las categorías"
+    if (selectedCategories.size === 1) {
+      const id = [...selectedCategories][0]
+      return catMap.get(id)?.name ?? "1 categoría"
+    }
+    return `${selectedCategories.size} categorías`
+  }, [selectedCategories, catMap])
+
+  function toggleCategory(id: number) {
+    const next = new Set(selectedCategories)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    onChange(next)
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="outline"
+            className={className ?? "w-full sm:w-48 justify-between gap-2"}
+          />
+        }
+      >
+        <span className="truncate">{label}</span>
+        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Categorías</DropdownMenuLabel>
+          <DropdownMenuCheckboxItem
+            checked={selectedCategories.size === 0}
+            closeOnClick={false}
+            onCheckedChange={() => onChange(new Set())}
+          >
+            Todas las categorías
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuSeparator />
+          {kindCategories.map((c) => (
+            <DropdownMenuCheckboxItem
+              key={c.id}
+              checked={selectedCategories.has(c.id)}
+              closeOnClick={false}
+              onCheckedChange={() => toggleCategory(c.id)}
+            >
+              {c.name}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function TransactionTable({
   kind,
   onEdit,
+  selectedCategories: controlledCategories,
 }: {
   kind: TransactionKind
   onEdit: (tx: Transaction) => void
+  selectedCategories?: Set<number>
 }) {
-  const { transactions, categories, checkingAccounts, savings, investments, deleteTransaction } = useData()
+  const { transactions, categories, checkingAccounts, savings, deleteTransaction } = useData()
   const { currency } = useCurrency()
   const [query, setQuery] = useState("")
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
-  const [selectedCategories, setSelectedCategories] = useState<Set<number>>(new Set())
+  const [internalCategories] = useState<Set<number>>(new Set())
+  const selectedCategories = controlledCategories ?? internalCategories
   const [sortKey, setSortKey] = useState<SortKey>("date")
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null)
@@ -64,30 +143,6 @@ export function TransactionTable({
     checkingAccounts.forEach((a) => m.set(a.id, a))
     return m
   }, [checkingAccounts])
-
-  const kindCategories = categories.filter((c) => c.kind === kind)
-
-  function toggleCategory(id: number) {
-    setSelectedCategories((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  function clearCategories() {
-    setSelectedCategories(new Set())
-  }
-
-  const categoryLabel = useMemo(() => {
-    if (selectedCategories.size === 0) return "Todas las categorías"
-    if (selectedCategories.size === 1) {
-      const id = [...selectedCategories][0]
-      return catMap.get(id)?.name ?? "1 categoría"
-    }
-    return `${selectedCategories.size} categorías`
-  }, [selectedCategories, catMap])
 
   const rows = useMemo(() => {
     let list = transactions.filter(
@@ -163,8 +218,8 @@ export function TransactionTable({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1 min-w-0">
           <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
@@ -174,58 +229,26 @@ export function TransactionTable({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <DateRangePicker
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onChange={(from, to) => {
+              setDateFrom(from)
+              setDateTo(to)
+            }}
+            onClear={() => {
+              setDateFrom("")
+              setDateTo("")
+            }}
+            placeholder="Filtrar por fecha"
+            className="flex-1 sm:flex-initial"
+          />
 
-
-          <div className="flex flex-wrap items-center gap-2">
-            <DateRangePicker
-              dateFrom={dateFrom}
-              dateTo={dateTo}
-              onChange={(from, to) => {
-                setDateFrom(from)
-                setDateTo(to)
-              }}
-              onClear={() => {
-                setDateFrom("")
-                setDateTo("")
-              }}
-              placeholder="Filtrar por fecha"
-            />
-
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="outline" className="w-full sm:w-48 justify-start" />}>
-                {categoryLabel}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Categorías</DropdownMenuLabel>
-                  <DropdownMenuCheckboxItem
-                    checked={selectedCategories.size === 0}
-                    closeOnClick={false}
-                    onCheckedChange={() => clearCategories()}
-                  >
-                    Todas las categorías
-                  </DropdownMenuCheckboxItem>
-                  <DropdownMenuSeparator />
-                  {kindCategories.map((c) => (
-                    <DropdownMenuCheckboxItem
-                      key={c.id}
-                      checked={selectedCategories.has(c.id)}
-                      closeOnClick={false}
-                      onCheckedChange={() => toggleCategory(c.id)}
-                    >
-                      {c.name}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <Button variant="outline" size="sm" onClick={handleExport}>
-              <Download className="size-4" />
-              Exportar
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" onClick={handleExport} className="shrink-0">
+            <Download className="size-4" />
+            Exportar
+          </Button>
         </div>
       </div>
 
@@ -242,10 +265,84 @@ export function TransactionTable({
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="overflow-hidden rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
+        <>
+          {/* Mobile card list */}
+          <div className="flex flex-col gap-2.5 max-h-[50vh] overflow-y-auto sm:hidden">
+            {rows.map((tx) => {
+              const cat = catMap.get(tx.categoryId)
+              const acc = tx.checkingAccountId ? accMap.get(tx.checkingAccountId) : undefined
+              return (
+                <div
+                  key={tx.id}
+                  className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-foreground truncate">{tx.description}</div>
+                      {acc && (
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground mt-0.5">
+                          <span
+                            className="size-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: `var(${acc.color})` }}
+                          />
+                          <span className="truncate">{acc.name}</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <AmountDisplay
+                        value={tx.amount}
+                        from={tx.currency}
+                        kind={kind}
+                        showSign
+                        className="justify-end block font-semibold"
+                      />
+                      {tx.currency !== currency && (
+                        <span className="font-mono text-[10px] text-muted-foreground tabular-nums block">
+                          ({tx.currency === "ARS" ? "$" : "US$"}{" "}
+                          {tx.amount.toLocaleString("es-AR", { maximumFractionDigits: 2 })})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">
+                        {formatDate(tx.date)}
+                      </span>
+                      {cat && <CategoryBadge name={cat.name} color={cat.color} />}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => onEdit(tx)}
+                        aria-label="Editar movimiento"
+                      >
+                        <PencilIcon className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setPendingDelete(tx)}
+                        aria-label="Eliminar movimiento"
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Desktop / Tablet scrollable table (max 50vh) */}
+          <div className="hidden sm:block overflow-hidden rounded-lg border [&_[data-slot=table-container]]:max-h-[50vh] [&_[data-slot=table-container]]:overflow-y-auto">
+            <Table>
+              <TableHeader className="sticky top-0 z-10 bg-background shadow-[0_1px_0_0_var(--border)]">
+                <TableRow>
                 <TableHead>
                   <button
                     type="button"
@@ -342,6 +439,7 @@ export function TransactionTable({
             </TableBody>
           </Table>
         </div>
+        </>
       )}
 
       <ConfirmDialog

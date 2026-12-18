@@ -12,6 +12,7 @@ import {
 
 import { useData } from "@/context/data-context"
 import { useCurrency } from "@/context/currency-context"
+import { computeConsolidatedBalance } from "@/lib/selectors"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -29,6 +30,9 @@ import { cn } from "@/lib/utils"
 export function CheckingAccountSelector({ className }: { className?: string }) {
   const {
     checkingAccounts,
+    allTransactions,
+    accountTransfers,
+    categories,
     selectedAccountId,
     setSelectedAccountId,
     activeAccount,
@@ -37,11 +41,15 @@ export function CheckingAccountSelector({ className }: { className?: string }) {
   const [managerOpen, setManagerOpen] = useState(false)
   const [managerTab, setManagerTab] = useState<"accounts" | "transfer">("accounts")
 
-  // Calculate total net balance across all accounts converted to active display currency
-  const totalBalanceConverted = checkingAccounts.reduce((acc, a) => {
-    const bal = a.currentBalance ?? a.initialBalance
-    return acc + convert(bal, a.currency)
-  }, 0)
+  // Calculate total net balance across all accounts + unlinked txs converted to active display currency
+  const totalBalanceConverted = computeConsolidatedBalance({
+    accounts: checkingAccounts,
+    selectedAccountId: "all",
+    transactions: allTransactions,
+    transfers: accountTransfers,
+    categories,
+    convert,
+  })
 
   // Active account balance converted to active display currency
   const activeBalanceConverted = activeAccount

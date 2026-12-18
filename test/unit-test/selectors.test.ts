@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest"
 import {
   calculateBudgetConsumption,
   categoryBreakdownCrossCurrency,
+  computeCheckingAccountBalances,
+  computeConsolidatedBalance,
   getEffectiveBudgetPeriod,
   isSavingsOrInvestmentTransaction,
   totals,
   totalsCrossCurrency,
 } from "@/lib/selectors"
-import type { Budget, Category, Transaction } from "@/lib/types"
+import type { AccountTransfer, Budget, Category, CheckingAccount, Transaction } from "@/lib/types"
 
 const CATEGORIES: Category[] = [
   { id: 1, name: "Comida", kind: "expense", color: "--chart-1" },
@@ -235,5 +237,117 @@ describe("getEffectiveBudgetPeriod & calculateBudgetConsumption", () => {
     expect(result.spent).toBe(1500)
     expect(result.percentage).toBe(50)
     expect(result.status).toBe("normal")
+  })
+})
+
+describe("balances de cuentas corrientes y balance consolidado", () => {
+  const accounts: CheckingAccount[] = [
+    {
+      id: 1,
+      name: "Galicia ARS",
+      currency: "ARS",
+      initialBalance: 10000,
+      overdraftLimit: 0,
+      color: "--chart-1",
+      isDefault: true,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+    {
+      id: 2,
+      name: "Brubank USD",
+      currency: "USD",
+      initialBalance: 100,
+      overdraftLimit: 0,
+      color: "--chart-2",
+      isDefault: false,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  ]
+
+  const txs: Transaction[] = [
+    {
+      id: 1,
+      kind: "income",
+      amount: 5000,
+      description: "Sueldo",
+      categoryId: 1,
+      currency: "ARS",
+      checkingAccountId: 1,
+      date: "2026-02-01T10:00:00.000Z",
+    },
+    {
+      id: 2,
+      kind: "expense",
+      amount: 2000,
+      description: "Alquiler",
+      categoryId: 1,
+      currency: "ARS",
+      checkingAccountId: 1,
+      date: "2026-02-02T10:00:00.000Z",
+    },
+    {
+      id: 3,
+      kind: "expense",
+      amount: 3000,
+      description: "Aporte a meta",
+      categoryId: 1,
+      currency: "ARS",
+      checkingAccountId: 1,
+      savingGoalId: 7,
+      date: "2026-02-03T10:00:00.000Z",
+    },
+  ]
+
+  const transfers: AccountTransfer[] = [
+    {
+      id: 10,
+      sourceAccountId: 1,
+      targetAccountId: 2,
+      sourceAmount: 1000,
+      targetAmount: 1,
+      date: "2026-02-04T10:00:00.000Z",
+    },
+  ]
+
+  const convertToArs = (amount: number, from: "ARS" | "USD") =>
+    from === "USD" ? amount * 1000 : amount
+
+  const convertBetween = (amount: number, from: "ARS" | "USD", to: "ARS" | "USD") => {
+    if (from === to) return amount
+    return from === "USD" ? amount * 1000 : amount / 1000
+  }
+
+  it("calcula el saldo individual incluyendo saldo de apertura, movimientos válidos y transferencias", () => {
+    const map = computeCheckingAccountBalances(accounts, txs, transfers, CATEGORIES, convertBetween)
+    // Cuenta 1: 10000 + 5000 - 2000 - 1000 (transferencia saliente) = 12000
+    expect(map.get(1)).toBe(12000)
+    // Cuenta 2: 100 + 1 (transferencia entrante) = 101
+    expect(map.get(2)).toBe(101)
+  })
+
+  it("unifica el balance consolidado para 'all' y para una cuenta específica igual que el visor", () => {
+    const map = computeCheckingAccountBalances(accounts, txs, transfers, CATEGORIES, convertBetween)
+    const totalAll = computeConsolidatedBalance({
+      accounts,
+      selectedAccountId: "all",
+      transactions: txs,
+      transfers,
+      categories: CATEGORIES,
+      convert: convertToArs,
+    })
+    const expectedAll = convertToArs(map.get(1)!, "ARS") + convertToArs(map.get(2)!, "USD")
+    expect(totalAll).toBe(expectedAll)
+
+    const totalAcc1 = computeConsolidatedBalance({
+      accounts,
+      selectedAccountId: 1,
+      transactions: txs,
+      transfers,
+      categories: CATEGORIES,
+      convert: convertToArs,
+    })
+    expect(totalAcc1).toBe(convertToArs(map.get(1)!, "ARS"))
   })
 })
