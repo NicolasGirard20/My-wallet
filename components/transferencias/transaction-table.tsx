@@ -1,7 +1,17 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { PencilIcon, Trash2Icon, SearchIcon, ArrowUpDownIcon, Download, ChevronDownIcon } from "lucide-react"
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronDownIcon,
+  Download,
+  PencilIcon,
+  SearchIcon,
+  Trash2Icon,
+  X,
+} from "lucide-react"
 
 import {
   Table,
@@ -23,7 +33,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { CategoryBadge } from "@/components/shared/category-badge"
 import { AmountDisplay } from "@/components/shared/amount-display"
 import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { DateRangePicker } from "@/components/shared/date-range-picker"
@@ -122,7 +131,7 @@ export function TransactionTable({
   selectedCategories?: Set<number>
 }) {
   const { transactions, categories, checkingAccounts, savings, deleteTransaction } = useData()
-  const { currency } = useCurrency()
+  const { currency, convert } = useCurrency()
   const [query, setQuery] = useState("")
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
@@ -143,6 +152,14 @@ export function TransactionTable({
     checkingAccounts.forEach((a) => m.set(a.id, a))
     return m
   }, [checkingAccounts])
+
+  const totalBaseCount = useMemo(
+    () =>
+      transactions.filter(
+        (t) => t.kind === kind && !isSavingsOrInvestmentTransaction(t, categories),
+      ).length,
+    [transactions, kind, categories],
+  )
 
   const rows = useMemo(() => {
     let list = transactions.filter(
@@ -185,6 +202,13 @@ export function TransactionTable({
     return list
   }, [transactions, categories, kind, selectedCategories, dateFrom, dateTo, query, catMap, sortKey, sortDir])
 
+  const filteredTotal = useMemo(
+    () => rows.reduce((sum, tx) => sum + convert(tx.amount, tx.currency), 0),
+    [rows, convert],
+  )
+
+  const hasActiveFilters = query.trim().length > 0 || dateFrom.length > 0 || dateTo.length > 0
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"))
@@ -192,6 +216,17 @@ export function TransactionTable({
       setSortKey(key)
       setSortDir("desc")
     }
+  }
+
+  function renderSortIcon(key: SortKey) {
+    if (sortKey !== key) {
+      return <ArrowUpDown className="size-3.5 text-muted-foreground/60" aria-hidden />
+    }
+    return sortDir === "asc" ? (
+      <ArrowUp className="size-3.5 text-foreground" aria-hidden />
+    ) : (
+      <ArrowDown className="size-3.5 text-foreground" aria-hidden />
+    )
   }
 
   const deleteDescription = useMemo(() => {
@@ -217,16 +252,31 @@ export function TransactionTable({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div className="overflow-hidden rounded-xl border border-border/80 bg-card">
+      {/* Integrated toolbar */}
+      <div className="flex flex-col gap-3 border-b border-border/70 px-4 py-3 sm:flex-row sm:items-center">
         <div className="relative flex-1 min-w-0">
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <SearchIcon
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por descripción, categoría o fecha"
-            className="pl-9"
+            placeholder="Buscar por descripción, categoría o fecha..."
+            className="bg-muted/30 pl-9 pr-8"
+            aria-label="Buscar por descripción, categoría o fecha"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Limpiar búsqueda"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -245,7 +295,13 @@ export function TransactionTable({
             className="flex-1 sm:flex-initial"
           />
 
-          <Button variant="outline" size="sm" onClick={handleExport} className="shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExport}
+            disabled={rows.length === 0}
+            className="shrink-0"
+          >
             <Download className="size-4" />
             Exportar
           </Button>
@@ -253,52 +309,69 @@ export function TransactionTable({
       </div>
 
       {rows.length === 0 ? (
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <SearchIcon />
-            </EmptyMedia>
-            <EmptyTitle>Sin movimientos</EmptyTitle>
-            <EmptyDescription>
-              No se encontraron {kind === "income" ? "ingresos" : "gastos"} con los filtros actuales.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <div className="p-8">
+          <Empty className="border-0">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <SearchIcon />
+              </EmptyMedia>
+              <EmptyTitle>Sin movimientos</EmptyTitle>
+              <EmptyDescription>
+                No se encontraron {kind === "income" ? "ingresos" : "gastos"} con los filtros actuales.
+              </EmptyDescription>
+            </EmptyHeader>
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setQuery("")
+                  setDateFrom("")
+                  setDateTo("")
+                }}
+              >
+                Limpiar filtros
+              </Button>
+            )}
+          </Empty>
+        </div>
       ) : (
         <>
-          {/* Mobile card list */}
-          <div className="flex flex-col gap-2.5 max-h-[50vh] overflow-y-auto sm:hidden">
+          {/* Mobile stacked list */}
+          <div className="max-h-[60vh] divide-y divide-border/60 overflow-y-auto sm:hidden">
             {rows.map((tx) => {
               const cat = catMap.get(tx.categoryId)
               const acc = tx.checkingAccountId ? accMap.get(tx.checkingAccountId) : undefined
               return (
-                <div
-                  key={tx.id}
-                  className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm"
-                >
-                  <div className="flex items-start justify-between gap-2">
+                <div key={tx.id} className="space-y-2 px-4 py-3 text-sm">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-foreground truncate">{tx.description}</div>
-                      {acc && (
-                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground mt-0.5">
-                          <span
-                            className="size-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: `var(${acc.color})` }}
-                          />
-                          <span className="truncate">{acc.name}</span>
-                        </div>
-                      )}
+                      <p className="truncate font-medium text-foreground">{tx.description}</p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                        <span className="tabular-nums whitespace-nowrap">{formatDate(tx.date)}</span>
+                        {acc && (
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <span
+                              aria-hidden
+                              className="size-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: `var(${acc.color})` }}
+                            />
+                            <span className="truncate">{acc.name}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-right shrink-0">
+                    <div className="shrink-0 text-right">
                       <AmountDisplay
                         value={tx.amount}
                         from={tx.currency}
                         kind={kind}
                         showSign
-                        className="justify-end block font-semibold"
+                        className="block justify-end font-semibold tabular-nums"
                       />
                       {tx.currency !== currency && (
-                        <span className="font-mono text-[10px] text-muted-foreground tabular-nums block">
+                        <span className="block font-mono text-[10px] text-muted-foreground tabular-nums">
                           ({tx.currency === "ARS" ? "$" : "US$"}{" "}
                           {tx.amount.toLocaleString("es-AR", { maximumFractionDigits: 2 })})
                         </span>
@@ -306,19 +379,28 @@ export function TransactionTable({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs text-muted-foreground whitespace-nowrap">
-                        {formatDate(tx.date)}
-                      </span>
-                      {cat && <CategoryBadge name={cat.name} color={cat.color} />}
+                      {cat ? (
+                        <span className="inline-flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+                          <span
+                            aria-hidden
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: `var(${cat.color})` }}
+                          />
+                          <span className="truncate">{cat.name}</span>
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground/70">Sin categoría</span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex shrink-0 items-center gap-0.5">
                       <Button
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => onEdit(tx)}
-                        aria-label="Editar movimiento"
+                        aria-label={`Editar ${tx.description}`}
+                        className="text-muted-foreground transition-colors hover:text-foreground"
                       >
                         <PencilIcon className="size-3.5" />
                       </Button>
@@ -326,8 +408,8 @@ export function TransactionTable({
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => setPendingDelete(tx)}
-                        aria-label="Eliminar movimiento"
-                        className="text-muted-foreground hover:text-destructive"
+                        aria-label={`Eliminar ${tx.description}`}
+                        className="text-muted-foreground transition-colors hover:text-destructive"
                       >
                         <Trash2Icon className="size-3.5" />
                       </Button>
@@ -338,108 +420,141 @@ export function TransactionTable({
             })}
           </div>
 
-          {/* Desktop / Tablet scrollable table (max 50vh) */}
-          <div className="hidden sm:block overflow-hidden rounded-lg border [&_[data-slot=table-container]]:max-h-[50vh] [&_[data-slot=table-container]]:overflow-y-auto">
+          {/* Desktop / Tablet scrollable table */}
+          <div className="hidden sm:block max-h-[60vh] overflow-y-auto">
             <Table>
-              <TableHeader className="sticky top-0 z-10 bg-background shadow-[0_1px_0_0_var(--border)]">
-                <TableRow>
-                <TableHead>
-                  <button
-                    type="button"
-                    onClick={() => toggleSort("date")}
-                    className="inline-flex items-center gap-1 font-medium hover:text-foreground"
-                  >
-                    Fecha
-                    <ArrowUpDownIcon className="size-3" />
-                  </button>
-                </TableHead>
-                <TableHead>Descripción</TableHead>
-                <TableHead>Categoría</TableHead>
-                <TableHead className="text-right">
-                  <button
-                    type="button"
-                    onClick={() => toggleSort("amount")}
-                    className="ml-auto inline-flex items-center gap-1 font-medium hover:text-foreground"
-                  >
-                    Monto
-                    <ArrowUpDownIcon className="size-3" />
-                  </button>
-                </TableHead>
-                <TableHead className="w-20 text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((tx) => {
-                const cat = catMap.get(tx.categoryId)
-                return (
-                  <TableRow key={tx.id}>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {formatDate(tx.date)}
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-medium text-foreground">{tx.description}</div>
-                      {tx.checkingAccountId && accMap.get(tx.checkingAccountId) && (
-                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground mt-0.5">
-                          <span
-                            className="size-1.5 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: `var(${accMap.get(tx.checkingAccountId)!.color})`,
-                            }}
-                          />
-                          <span className="truncate">{accMap.get(tx.checkingAccountId)!.name}</span>
+              <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
+                <TableRow className="border-border/70 hover:bg-transparent">
+                  <TableHead className="h-10 w-32 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("date")}
+                      className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                    >
+                      Fecha
+                      {renderSortIcon("date")}
+                    </button>
+                  </TableHead>
+                  <TableHead className="h-10 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Descripción
+                  </TableHead>
+                  <TableHead className="h-10 w-44 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Categoría
+                  </TableHead>
+                  <TableHead className="h-10 w-40 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("amount")}
+                      className="ml-auto inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                    >
+                      Monto
+                      {renderSortIcon("amount")}
+                    </button>
+                  </TableHead>
+                  <TableHead className="h-10 w-24 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Acciones
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((tx) => {
+                  const cat = catMap.get(tx.categoryId)
+                  const acc = tx.checkingAccountId ? accMap.get(tx.checkingAccountId) : undefined
+                  return (
+                    <TableRow
+                      key={tx.id}
+                      className="border-border/60 transition-colors hover:bg-muted/40"
+                    >
+                      <TableCell className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-muted-foreground">
+                        {formatDate(tx.date)}
+                      </TableCell>
+                      <TableCell className="min-w-0 px-4 py-3">
+                        <p className="truncate font-medium text-foreground">{tx.description}</p>
+                        {acc && (
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span
+                              aria-hidden
+                              className="size-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: `var(${acc.color})` }}
+                            />
+                            <span className="truncate">{acc.name}</span>
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3">
+                        {cat ? (
+                          <span className="inline-flex items-center gap-2 text-sm text-foreground min-w-0">
+                            <span
+                              aria-hidden
+                              className="size-2 shrink-0 rounded-full ring-2 ring-background"
+                              style={{ backgroundColor: `var(${cat.color})` }}
+                            />
+                            <span className="truncate">{cat.name}</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground/70">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-right">
+                        <AmountDisplay
+                          value={tx.amount}
+                          from={tx.currency}
+                          kind={kind}
+                          showSign
+                          className="block justify-end font-medium tabular-nums"
+                        />
+                        {tx.currency !== currency && (
+                          <span className="block font-mono text-[10px] text-muted-foreground tabular-nums">
+                            ({tx.currency === "ARS" ? "$" : "US$"}{" "}
+                            {tx.amount.toLocaleString("es-AR", { maximumFractionDigits: 2 })})
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-0.5">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => onEdit(tx)}
+                            aria-label={`Editar ${tx.description}`}
+                            className="text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            <PencilIcon className="size-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setPendingDelete(tx)}
+                            aria-label={`Eliminar ${tx.description}`}
+                            className="text-muted-foreground transition-colors hover:text-destructive"
+                          >
+                            <Trash2Icon className="size-3.5" />
+                          </Button>
                         </div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {cat ? (
-                        <CategoryBadge name={cat.name} color={cat.color} />
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <AmountDisplay
-                        value={tx.amount}
-                        from={tx.currency}
-                        kind={kind}
-                        showSign
-                        className="justify-end block"
-                      />
-                      {tx.currency !== currency && (
-                        <span className="font-mono text-[10px] text-muted-foreground tabular-nums block">
-                          ({tx.currency === "ARS" ? "$" : "US$"}{" "}
-                          {tx.amount.toLocaleString("es-AR", { maximumFractionDigits: 2 })})
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => onEdit(tx)}
-                          aria-label="Editar movimiento"
-                        >
-                          <PencilIcon />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setPendingDelete(tx)}
-                          aria-label="Eliminar movimiento"
-                          className="text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2Icon />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
         </>
+      )}
+
+      {/* Footer summary */}
+      {rows.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
+          <span className="tabular-nums">
+            Mostrando {rows.length} de {totalBaseCount}{" "}
+            {totalBaseCount === 1 ? "movimiento" : "movimientos"}
+          </span>
+          <span className="tabular-nums">
+            Total:{" "}
+            <span className="font-medium text-foreground">
+              {formatCurrency(filteredTotal, currency)}
+            </span>
+          </span>
+        </div>
       )}
 
       <ConfirmDialog

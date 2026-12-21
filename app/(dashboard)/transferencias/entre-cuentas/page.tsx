@@ -1,7 +1,16 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { ArrowRight, ArrowLeftRight, SearchIcon, Trash2Icon } from "lucide-react"
+import {
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  SearchIcon,
+  Trash2Icon,
+  X,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { useData } from "@/context/data-context"
@@ -23,12 +32,16 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
+type SortKey = "date" | "amount"
+
 export default function EntreCuentasPage() {
   const { accountTransfers, checkingAccounts, selectedAccountId, deleteTransfer } = useData()
 
   const [query, setQuery] = useState("")
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
+  const [sortKey, setSortKey] = useState<SortKey>("date")
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
   const [managerOpen, setManagerOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<AccountTransfer | null>(null)
 
@@ -37,6 +50,13 @@ export default function EntreCuentasPage() {
     checkingAccounts.forEach((a) => m.set(a.id, a))
     return m
   }, [checkingAccounts])
+
+  const totalBaseCount = useMemo(() => {
+    if (selectedAccountId === "all") return accountTransfers.length
+    return accountTransfers.filter(
+      (tr) => tr.sourceAccountId === selectedAccountId || tr.targetAccountId === selectedAccountId,
+    ).length
+  }, [accountTransfers, selectedAccountId])
 
   const rows = useMemo(() => {
     let list = accountTransfers
@@ -70,8 +90,36 @@ export default function EntreCuentasPage() {
       })
     }
 
-    return [...list].sort((a, b) => b.date.localeCompare(a.date))
-  }, [accountTransfers, selectedAccountId, dateFrom, dateTo, query, accMap])
+    return [...list].sort((a, b) => {
+      const cmp =
+        sortKey === "date"
+          ? a.date.localeCompare(b.date)
+          : a.sourceAmount - b.sourceAmount
+      return sortDir === "asc" ? cmp : -cmp
+    })
+  }, [accountTransfers, selectedAccountId, dateFrom, dateTo, query, accMap, sortKey, sortDir])
+
+  const hasActiveFilters = query.trim().length > 0 || dateFrom.length > 0 || dateTo.length > 0
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
+    } else {
+      setSortKey(key)
+      setSortDir("desc")
+    }
+  }
+
+  function renderSortIcon(key: SortKey) {
+    if (sortKey !== key) {
+      return <ArrowUpDown className="size-3.5 text-muted-foreground/60" aria-hidden />
+    }
+    return sortDir === "asc" ? (
+      <ArrowUp className="size-3.5 text-foreground" aria-hidden />
+    ) : (
+      <ArrowDown className="size-3.5 text-foreground" aria-hidden />
+    )
+  }
 
   async function handleDeleteConfirm() {
     if (!pendingDelete) return
@@ -100,192 +148,281 @@ export default function EntreCuentasPage() {
         </Button>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1 min-w-0">
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por cuenta, descripción o fecha"
-            className="pl-9"
+      <div className="overflow-hidden rounded-xl border border-border/80 bg-card">
+        {/* Integrated toolbar */}
+        <div className="flex flex-col gap-3 border-b border-border/70 px-4 py-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1 min-w-0">
+            <SearchIcon
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar por cuenta, descripción o fecha..."
+              className="bg-muted/30 pl-9 pr-8"
+              aria-label="Buscar por cuenta, descripción o fecha"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+
+          <DateRangePicker
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onChange={(from, to) => {
+              setDateFrom(from)
+              setDateTo(to)
+            }}
+            onClear={() => {
+              setDateFrom("")
+              setDateTo("")
+            }}
+            placeholder="Filtrar por fecha"
+            className="w-full sm:w-auto"
           />
         </div>
 
-        <DateRangePicker
-          dateFrom={dateFrom}
-          dateTo={dateTo}
-          onChange={(from, to) => {
-            setDateFrom(from)
-            setDateTo(to)
-          }}
-          onClear={() => {
-            setDateFrom("")
-            setDateTo("")
-          }}
-          placeholder="Filtrar por fecha"
-          className="w-full sm:w-auto"
-        />
-      </div>
-
-      {rows.length === 0 ? (
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ArrowLeftRight />
-            </EmptyMedia>
-            <EmptyTitle>Sin transferencias entre cuentas</EmptyTitle>
-            <EmptyDescription>
-              No se encontraron traspasos internos con los filtros actuales.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <>
-          {/* Mobile card list */}
-          <div className="flex flex-col gap-2.5 max-h-[50vh] overflow-y-auto sm:hidden">
-            {rows.map((tr) => {
-              const src = accMap.get(tr.sourceAccountId)
-              const tgt = accMap.get(tr.targetAccountId)
-              const sameCurrency = src && tgt && src.currency === tgt.currency
-
-              return (
-                <div
-                  key={tr.id}
-                  className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm"
+        {rows.length === 0 ? (
+          <div className="p-8">
+            <Empty className="border-0">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <ArrowLeftRight />
+                </EmptyMedia>
+                <EmptyTitle>Sin transferencias entre cuentas</EmptyTitle>
+                <EmptyDescription>
+                  No se encontraron traspasos internos con los filtros actuales.
+                </EmptyDescription>
+              </EmptyHeader>
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setQuery("")
+                    setDateFrom("")
+                    setDateTo("")
+                  }}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
-                        <span className="truncate">{src?.name ?? `Cuenta #${tr.sourceAccountId}`}</span>
-                        <ArrowRight className="size-3 text-muted-foreground shrink-0" />
-                        <span className="truncate">{tgt?.name ?? `Cuenta #${tr.targetAccountId}`}</span>
-                      </div>
-                      {tr.description && (
-                        <div className="text-xs text-muted-foreground truncate">
-                          {tr.description}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="font-mono text-xs font-semibold tabular-nums">
-                        {formatCurrency(tr.sourceAmount, src?.currency ?? "ARS")}
-                      </div>
-                      {!sameCurrency && (
-                        <div className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                          → {formatCurrency(tr.targetAmount, tgt?.currency ?? "ARS")}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
-                    <span className="text-xs text-muted-foreground">
-                      {formatDate(tr.date)}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setPendingDelete(tr)}
-                      aria-label="Eliminar transferencia"
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2Icon className="size-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              )
-            })}
+                  Limpiar filtros
+                </Button>
+              )}
+            </Empty>
           </div>
+        ) : (
+          <>
+            {/* Mobile stacked list */}
+            <div className="max-h-[60vh] divide-y divide-border/60 overflow-y-auto sm:hidden">
+              {rows.map((tr) => {
+                const src = accMap.get(tr.sourceAccountId)
+                const tgt = accMap.get(tr.targetAccountId)
+                const sameCurrency = src && tgt && src.currency === tgt.currency
 
-          {/* Desktop table */}
-          <div className="hidden sm:block overflow-hidden rounded-lg border [&_[data-slot=table-container]]:max-h-[50vh] [&_[data-slot=table-container]]:overflow-y-auto">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-background shadow-[0_1px_0_0_var(--border)]">
-                <TableRow>
-                  <TableHead>Fecha</TableHead>
-                  <TableHead>Origen → Destino</TableHead>
-                  <TableHead>Descripción</TableHead>
-                  <TableHead className="text-right">Monto</TableHead>
-                  <TableHead className="w-16 text-right">Acciones</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((tr) => {
-                  const src = accMap.get(tr.sourceAccountId)
-                  const tgt = accMap.get(tr.targetAccountId)
-                  const sameCurrency = src && tgt && src.currency === tgt.currency
-
-                  return (
-                    <TableRow key={tr.id}>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {formatDate(tr.date)}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1.5 font-medium">
+                return (
+                  <div key={tr.id} className="space-y-2 px-4 py-3 text-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-foreground">
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
                             {src && (
                               <span
-                                className="size-2 rounded-full shrink-0"
+                                aria-hidden
+                                className="size-2 shrink-0 rounded-full"
                                 style={{ backgroundColor: `var(${src.color})` }}
                               />
                             )}
-                            <span>{src?.name ?? `Cuenta #${tr.sourceAccountId}`}</span>
-                            {src && (
-                              <Badge variant="outline" className="text-[10px] px-1 py-0">
-                                {src.currency}
-                              </Badge>
-                            )}
+                            <span className="truncate">{src?.name ?? `Cuenta #${tr.sourceAccountId}`}</span>
                           </span>
-                          <ArrowRight className="size-3.5 text-muted-foreground shrink-0" />
-                          <span className="inline-flex items-center gap-1.5 font-medium">
+                          <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
                             {tgt && (
                               <span
-                                className="size-2 rounded-full shrink-0"
+                                aria-hidden
+                                className="size-2 shrink-0 rounded-full"
                                 style={{ backgroundColor: `var(${tgt.color})` }}
                               />
                             )}
-                            <span>{tgt?.name ?? `Cuenta #${tr.targetAccountId}`}</span>
-                            {tgt && (
-                              <Badge variant="outline" className="text-[10px] px-1 py-0">
-                                {tgt.currency}
-                              </Badge>
-                            )}
+                            <span className="truncate">{tgt?.name ?? `Cuenta #${tr.targetAccountId}`}</span>
                           </span>
                         </div>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {tr.description || "—"}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        <div className="font-semibold">
+                        {tr.description && (
+                          <p className="truncate text-xs text-muted-foreground">
+                            {tr.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <div className="font-mono text-sm font-semibold tabular-nums text-foreground">
                           {formatCurrency(tr.sourceAmount, src?.currency ?? "ARS")}
                         </div>
                         {!sameCurrency && (
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="font-mono text-[10px] text-muted-foreground tabular-nums">
                             → {formatCurrency(tr.targetAmount, tgt?.currency ?? "ARS")}
                           </div>
                         )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setPendingDelete(tr)}
-                          aria-label="Eliminar transferencia"
-                          className="text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2Icon />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {formatDate(tr.date)}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setPendingDelete(tr)}
+                        aria-label="Eliminar transferencia"
+                        className="text-muted-foreground transition-colors hover:text-destructive"
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden sm:block max-h-[60vh] overflow-y-auto">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
+                  <TableRow className="border-border/70 hover:bg-transparent">
+                    <TableHead className="h-10 w-32 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("date")}
+                        className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                      >
+                        Fecha
+                        {renderSortIcon("date")}
+                      </button>
+                    </TableHead>
+                    <TableHead className="h-10 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Origen → Destino
+                    </TableHead>
+                    <TableHead className="h-10 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Descripción
+                    </TableHead>
+                    <TableHead className="h-10 w-44 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("amount")}
+                        className="ml-auto inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                      >
+                        Monto
+                        {renderSortIcon("amount")}
+                      </button>
+                    </TableHead>
+                    <TableHead className="h-10 w-20 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Acciones
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((tr) => {
+                    const src = accMap.get(tr.sourceAccountId)
+                    const tgt = accMap.get(tr.targetAccountId)
+                    const sameCurrency = src && tgt && src.currency === tgt.currency
+
+                    return (
+                      <TableRow
+                        key={tr.id}
+                        className="border-border/60 transition-colors hover:bg-muted/40"
+                      >
+                        <TableCell className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-muted-foreground">
+                          {formatDate(tr.date)}
+                        </TableCell>
+                        <TableCell className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                              {src && (
+                                <span
+                                  aria-hidden
+                                  className="size-2 shrink-0 rounded-full ring-2 ring-background"
+                                  style={{ backgroundColor: `var(${src.color})` }}
+                                />
+                              )}
+                              <span>{src?.name ?? `Cuenta #${tr.sourceAccountId}`}</span>
+                              {src && (
+                                <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0 text-muted-foreground">
+                                  {src.currency}
+                                </Badge>
+                              )}
+                            </span>
+                            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+                            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                              {tgt && (
+                                <span
+                                  aria-hidden
+                                  className="size-2 shrink-0 rounded-full ring-2 ring-background"
+                                  style={{ backgroundColor: `var(${tgt.color})` }}
+                                />
+                              )}
+                              <span>{tgt?.name ?? `Cuenta #${tr.targetAccountId}`}</span>
+                              {tgt && (
+                                <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0 text-muted-foreground">
+                                  {tgt.currency}
+                                </Badge>
+                              )}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-sm text-muted-foreground">
+                          {tr.description || "—"}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right font-mono tabular-nums">
+                          <div className="font-medium text-foreground">
+                            {formatCurrency(tr.sourceAmount, src?.currency ?? "ARS")}
+                          </div>
+                          {!sameCurrency && (
+                            <div className="text-[11px] text-muted-foreground">
+                              → {formatCurrency(tr.targetAmount, tgt?.currency ?? "ARS")}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="px-4 py-3 text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => setPendingDelete(tr)}
+                            aria-label="Eliminar transferencia"
+                            className="text-muted-foreground transition-colors hover:text-destructive"
+                          >
+                            <Trash2Icon className="size-3.5" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </>
+        )}
+
+        {rows.length > 0 && (
+          <div className="flex items-center justify-between border-t border-border/60 bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              Mostrando {rows.length} de {totalBaseCount}{" "}
+              {totalBaseCount === 1 ? "transferencia" : "transferencias"}
+            </span>
+            <span className="hidden sm:inline">
+              Hacé clic en el encabezado para ordenar
+            </span>
           </div>
-        </>
-      )}
+        )}
+      </div>
 
       <CheckingAccountManager
         open={managerOpen}

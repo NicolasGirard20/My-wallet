@@ -90,3 +90,19 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- agent-init:start -->
+# Actualizar `.agents/`
+
+Si detectás algo repetitivo, un error o un cambio de diseño, corregilo en `.agents/`:
+
+| Qué | Dónde |
+| :--- | :--- |
+| Reglas de estilo, nomenclatura o seguridad | `.agents/rules/coding-rules.json` |
+| Referencia de diseño | `.agents/rules/DESIGN.md` |
+| Repetitivo, error o cambio de diseño detectado | `.agents/rules/LEARNINGS.md` |
+| Una skill falla o está desactualizada | `.agents/skills/<skill>/SKILL.md` |
+
+Registrar con:
+`python3 .agents/skills/agent-init/scripts/update_agents_md.py --category <repetitive|error|design> --text "..."`
+<!-- agent-init:end -->
