@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
 import {
   ArrowDown,
   ArrowUp,
@@ -42,6 +43,7 @@ import { exportTransactionsToExcel } from "@/lib/excel"
 import { formatCurrency, formatDate } from "@/lib/format"
 import { isSavingsOrInvestmentTransaction } from "@/lib/selectors"
 import type { Category, Transaction, TransactionKind } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 type SortKey = "date" | "amount"
 
@@ -130,7 +132,15 @@ export function TransactionTable({
   onEdit: (tx: Transaction) => void
   selectedCategories?: Set<number>
 }) {
-  const { transactions, categories, checkingAccounts, savings, deleteTransaction } = useData()
+  const {
+    transactions,
+    categories,
+    checkingAccounts,
+    savings,
+    selectedAccountId,
+    deleteTransaction,
+    deleteTransactions,
+  } = useData()
   const { currency, convert } = useCurrency()
   const [query, setQuery] = useState("")
   const [dateFrom, setDateFrom] = useState("")
@@ -140,6 +150,10 @@ export function TransactionTable({
   const [sortKey, setSortKey] = useState<SortKey>("date")
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false)
+  const headerCheckboxRef = useRef<HTMLInputElement>(null)
+  const mobileHeaderCheckboxRef = useRef<HTMLInputElement>(null)
 
   const catMap = useMemo(() => {
     const m = new Map<number, Category>()
@@ -206,6 +220,67 @@ export function TransactionTable({
     () => rows.reduce((sum, tx) => sum + convert(tx.amount, tx.currency), 0),
     [rows, convert],
   )
+
+  const categoriesKey = useMemo(
+    () => [...selectedCategories].sort((a, b) => a - b).join(","),
+    [selectedCategories],
+  )
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [query, categoriesKey, dateFrom, dateTo, selectedAccountId])
+
+  const visibleIds = useMemo(() => rows.map((tx) => tx.id), [rows])
+  const selectedVisibleIds = useMemo(
+    () => visibleIds.filter((id) => selectedIds.has(id)),
+    [visibleIds, selectedIds],
+  )
+  const allVisibleSelected =
+    rows.length > 0 && selectedVisibleIds.length === rows.length
+  const someVisibleSelected =
+    selectedVisibleIds.length > 0 && selectedVisibleIds.length < rows.length
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = someVisibleSelected
+    }
+    if (mobileHeaderCheckboxRef.current) {
+      mobileHeaderCheckboxRef.current.indeterminate = someVisibleSelected
+    }
+  }, [someVisibleSelected])
+
+  function toggleAllVisible() {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(visibleIds))
+    }
+  }
+
+  function toggleRow(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  async function handleBulkDeleteConfirm() {
+    const idsToDelete = [...selectedVisibleIds]
+    if (idsToDelete.length === 0) return
+    try {
+      await deleteTransactions(idsToDelete)
+      setSelectedIds(new Set())
+      toast.success(
+        idsToDelete.length === 1
+          ? "1 movimiento eliminado"
+          : `${idsToDelete.length} movimientos eliminados`,
+      )
+    } catch {
+      toast.error("No se pudieron eliminar los movimientos seleccionados")
+    }
+  }
 
   const hasActiveFilters = query.trim().length > 0 || dateFrom.length > 0 || dateTo.length > 0
 
@@ -308,6 +383,36 @@ export function TransactionTable({
         </div>
       </div>
 
+      {selectedVisibleIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-4 py-2.5">
+          <span className="text-xs font-medium tabular-nums text-foreground">
+            {selectedVisibleIds.length}{" "}
+            {selectedVisibleIds.length === 1
+              ? "movimiento seleccionado"
+              : "movimientos seleccionados"}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              Limpiar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => setBulkConfirmOpen(true)}
+            >
+              <Trash2Icon className="size-3.5" />
+              Eliminar seleccionados ({selectedVisibleIds.length})
+            </Button>
+          </div>
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <div className="p-8">
           <Empty className="border-0">
@@ -340,12 +445,37 @@ export function TransactionTable({
         <>
           {/* Mobile stacked list */}
           <div className="max-h-[60vh] divide-y divide-border/60 overflow-y-auto sm:hidden">
+            <label className="flex cursor-pointer items-center gap-2.5 bg-muted/30 px-4 py-2.5 text-xs font-medium text-muted-foreground">
+              <input
+                ref={mobileHeaderCheckboxRef}
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleAllVisible}
+                aria-label="Seleccionar todos"
+                className="size-4 cursor-pointer rounded border-border accent-primary"
+              />
+              <span>Seleccionar todos ({rows.length})</span>
+            </label>
             {rows.map((tx) => {
               const cat = catMap.get(tx.categoryId)
               const acc = tx.checkingAccountId ? accMap.get(tx.checkingAccountId) : undefined
+              const isSelected = selectedIds.has(tx.id)
               return (
-                <div key={tx.id} className="space-y-2 px-4 py-3 text-sm">
+                <div
+                  key={tx.id}
+                  className={cn(
+                    "space-y-2 px-4 py-3 text-sm transition-colors",
+                    isSelected && "bg-muted/30",
+                  )}
+                >
                   <div className="flex items-start justify-between gap-3">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleRow(tx.id)}
+                      aria-label={`Seleccionar ${tx.description}`}
+                      className="mt-0.5 size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium text-foreground">{tx.description}</p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
@@ -372,8 +502,7 @@ export function TransactionTable({
                       />
                       {tx.currency !== currency && (
                         <span className="block font-mono text-[10px] text-muted-foreground tabular-nums">
-                          ({tx.currency === "ARS" ? "$" : "US$"}{" "}
-                          {tx.amount.toLocaleString("es-AR", { maximumFractionDigits: 2 })})
+                          ({formatCurrency(tx.amount, tx.currency)})
                         </span>
                       )}
                     </div>
@@ -425,6 +554,16 @@ export function TransactionTable({
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
                 <TableRow className="border-border/70 hover:bg-transparent">
+                  <TableHead className="h-10 w-10 px-4">
+                    <input
+                      ref={headerCheckboxRef}
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleAllVisible}
+                      aria-label="Seleccionar todos"
+                      className="size-4 cursor-pointer rounded border-border accent-primary align-middle"
+                    />
+                  </TableHead>
                   <TableHead className="h-10 w-32 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                     <button
                       type="button"
@@ -460,11 +599,25 @@ export function TransactionTable({
                 {rows.map((tx) => {
                   const cat = catMap.get(tx.categoryId)
                   const acc = tx.checkingAccountId ? accMap.get(tx.checkingAccountId) : undefined
+                  const isSelected = selectedIds.has(tx.id)
                   return (
                     <TableRow
                       key={tx.id}
-                      className="border-border/60 transition-colors hover:bg-muted/40"
+                      data-state={isSelected ? "selected" : undefined}
+                      className={cn(
+                        "border-border/60 transition-colors hover:bg-muted/40",
+                        isSelected && "bg-muted/30",
+                      )}
                     >
+                      <TableCell className="w-10 px-4 py-3">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleRow(tx.id)}
+                          aria-label={`Seleccionar ${tx.description}`}
+                          className="size-4 cursor-pointer rounded border-border accent-primary align-middle"
+                        />
+                      </TableCell>
                       <TableCell className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-muted-foreground">
                         {formatDate(tx.date)}
                       </TableCell>
@@ -505,8 +658,7 @@ export function TransactionTable({
                         />
                         {tx.currency !== currency && (
                           <span className="block font-mono text-[10px] text-muted-foreground tabular-nums">
-                            ({tx.currency === "ARS" ? "$" : "US$"}{" "}
-                            {tx.amount.toLocaleString("es-AR", { maximumFractionDigits: 2 })})
+                            ({formatCurrency(tx.amount, tx.currency)})
                           </span>
                         )}
                       </TableCell>
@@ -564,9 +716,26 @@ export function TransactionTable({
         description={deleteDescription}
         confirmLabel="Eliminar"
         onConfirm={() => {
-          if (pendingDelete) deleteTransaction(pendingDelete.id)
+          if (pendingDelete) {
+            deleteTransaction(pendingDelete.id)
+            setSelectedIds((prev) => {
+              if (!prev.has(pendingDelete.id)) return prev
+              const next = new Set(prev)
+              next.delete(pendingDelete.id)
+              return next
+            })
+          }
           setPendingDelete(null)
         }}
+      />
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        onOpenChange={setBulkConfirmOpen}
+        title="Eliminar movimientos seleccionados"
+        description={`¿Seguro que querés eliminar ${selectedVisibleIds.length} ${selectedVisibleIds.length === 1 ? "movimiento seleccionado" : "movimientos seleccionados"}? Si alguno está vinculado a ahorros, inversiones o servicios, sus saldos también se ajustarán. Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar"
+        onConfirm={handleBulkDeleteConfirm}
       />
     </div>
   )

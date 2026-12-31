@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { useCurrency } from "@/context/currency-context"
 import { useData } from "@/context/data-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { CURRENCY_META, formatCurrency, validateDate } from "@/lib/format"
 import type { Currency, Transaction, TransactionKind } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -67,6 +68,7 @@ export function TransactionForm({
   const categories = categoriesByKind(activeKind)
 
   const [amount, setAmount] = useState("")
+  const [amountError, setAmountError] = useState<string | null>(null)
   const [description, setDescription] = useState("")
   const [categoryId, setCategoryId] = useState<number | null>(null)
   const [accountId, setAccountId] = useState<number | null>(null)
@@ -85,7 +87,8 @@ export function TransactionForm({
     const nextKind = editing ? editing.kind : kind
     setActiveKind(nextKind)
     if (editing) {
-      setAmount(String(editing.amount))
+      setAmount(formatLiveCurrencyInput(editing.amount.toFixed(2).replace(".", ",")))
+      setAmountError(null)
       setDescription(editing.description)
       setCategoryId(editing.categoryId)
       setAccountId(editing.checkingAccountId ?? null)
@@ -94,6 +97,7 @@ export function TransactionForm({
     } else {
       const initialCategories = categoriesByKind(nextKind)
       setAmount("")
+      setAmountError(null)
       setDescription("")
       setCategoryId(initialCategories[0]?.id ?? null)
       const defaultAcc =
@@ -125,11 +129,13 @@ export function TransactionForm({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const parsed = Number(amount)
-    if (!parsed || parsed <= 0) {
+    const parsed = parseCurrencyInput(amount)
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setAmountError("Ingresá un monto válido mayor a cero")
       toast.error("Ingresá un monto válido mayor a cero")
       return
     }
+    setAmountError(null)
     if (!categoryId) {
       toast.error("Seleccioná una categoría")
       return
@@ -267,7 +273,7 @@ export function TransactionForm({
                 <option value="">Sin cuenta asignada</option>
                 {checkingAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({a.currency}) — Saldo: ${a.currentBalance?.toLocaleString("es-AR")}
+                    {a.name} ({a.currency}) — Saldo: {formatCurrency(a.currentBalance ?? 0, a.currency)}
                   </option>
                 ))}
               </select>
@@ -298,14 +304,19 @@ export function TransactionForm({
               </div>
               <Input
                 id="amount"
-                type="number"
-                min="0"
-                step="0.01"
+                type="text"
                 inputMode="decimal"
                 value={amount}
-                placeholder="0"
-                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0,00"
+                aria-invalid={amountError ? true : undefined}
+                onChange={(e) => {
+                  setAmount(formatLiveCurrencyInput(e.target.value))
+                  if (amountError) setAmountError(null)
+                }}
               />
+              {amountError && (
+                <p className="text-xs text-destructive">{amountError}</p>
+              )}
             </Field>
 
             <Field>

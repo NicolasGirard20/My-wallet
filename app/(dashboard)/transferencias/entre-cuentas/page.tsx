@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowDown,
   ArrowLeftRight,
@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { useData } from "@/context/data-context"
 import { formatCurrency, formatDate } from "@/lib/format"
 import type { AccountTransfer } from "@/lib/types"
+import { cn } from "@/lib/utils"
 import { CheckingAccountManager } from "@/components/layout/checking-account-manager"
 import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { DateRangePicker } from "@/components/shared/date-range-picker"
@@ -35,7 +36,13 @@ import {
 type SortKey = "date" | "amount"
 
 export default function EntreCuentasPage() {
-  const { accountTransfers, checkingAccounts, selectedAccountId, deleteTransfer } = useData()
+  const {
+    accountTransfers,
+    checkingAccounts,
+    selectedAccountId,
+    deleteTransfer,
+    deleteAccountTransfers,
+  } = useData()
 
   const [query, setQuery] = useState("")
   const [dateFrom, setDateFrom] = useState("")
@@ -44,6 +51,10 @@ export default function EntreCuentasPage() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
   const [managerOpen, setManagerOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<AccountTransfer | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false)
+  const headerCheckboxRef = useRef<HTMLInputElement>(null)
+  const mobileHeaderCheckboxRef = useRef<HTMLInputElement>(null)
 
   const accMap = useMemo(() => {
     const m = new Map<number, (typeof checkingAccounts)[0]>()
@@ -101,6 +112,62 @@ export default function EntreCuentasPage() {
 
   const hasActiveFilters = query.trim().length > 0 || dateFrom.length > 0 || dateTo.length > 0
 
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [query, dateFrom, dateTo, selectedAccountId])
+
+  const visibleIds = useMemo(() => rows.map((tr) => tr.id), [rows])
+  const selectedVisibleIds = useMemo(
+    () => visibleIds.filter((id) => selectedIds.has(id)),
+    [visibleIds, selectedIds],
+  )
+  const allVisibleSelected =
+    rows.length > 0 && selectedVisibleIds.length === rows.length
+  const someVisibleSelected =
+    selectedVisibleIds.length > 0 && selectedVisibleIds.length < rows.length
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = someVisibleSelected
+    }
+    if (mobileHeaderCheckboxRef.current) {
+      mobileHeaderCheckboxRef.current.indeterminate = someVisibleSelected
+    }
+  }, [someVisibleSelected])
+
+  function toggleAllVisible() {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(visibleIds))
+    }
+  }
+
+  function toggleRow(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  async function handleBulkDeleteConfirm() {
+    const idsToDelete = [...selectedVisibleIds]
+    if (idsToDelete.length === 0) return
+    try {
+      await deleteAccountTransfers(idsToDelete)
+      setSelectedIds(new Set())
+      toast.success(
+        idsToDelete.length === 1
+          ? "1 transferencia eliminada y saldos actualizados"
+          : `${idsToDelete.length} transferencias eliminadas y saldos actualizados`,
+      )
+    } catch {
+      toast.error("No se pudieron eliminar las transferencias seleccionadas")
+    }
+  }
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
       setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
@@ -123,8 +190,15 @@ export default function EntreCuentasPage() {
 
   async function handleDeleteConfirm() {
     if (!pendingDelete) return
+    const deletedId = pendingDelete.id
     try {
-      await deleteTransfer(pendingDelete.id)
+      await deleteTransfer(deletedId)
+      setSelectedIds((prev) => {
+        if (!prev.has(deletedId)) return prev
+        const next = new Set(prev)
+        next.delete(deletedId)
+        return next
+      })
       toast.success("Transferencia eliminada y saldos actualizados")
     } catch {
       toast.error("No se pudo eliminar la transferencia")
@@ -191,6 +265,36 @@ export default function EntreCuentasPage() {
           />
         </div>
 
+        {selectedVisibleIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-4 py-2.5">
+            <span className="text-xs font-medium tabular-nums text-foreground">
+              {selectedVisibleIds.length}{" "}
+              {selectedVisibleIds.length === 1
+                ? "transferencia seleccionada"
+                : "transferencias seleccionadas"}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Limpiar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => setBulkConfirmOpen(true)}
+              >
+                <Trash2Icon className="size-3.5" />
+                Eliminar seleccionados ({selectedVisibleIds.length})
+              </Button>
+            </div>
+          </div>
+        )}
+
         {rows.length === 0 ? (
           <div className="p-8">
             <Empty className="border-0">
@@ -223,14 +327,41 @@ export default function EntreCuentasPage() {
           <>
             {/* Mobile stacked list */}
             <div className="max-h-[60vh] divide-y divide-border/60 overflow-y-auto sm:hidden">
+              <label className="flex cursor-pointer items-center gap-2.5 bg-muted/30 px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                <input
+                  ref={mobileHeaderCheckboxRef}
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleAllVisible}
+                  aria-label="Seleccionar todos"
+                  className="size-4 cursor-pointer rounded border-border accent-primary"
+                />
+                <span>Seleccionar todos ({rows.length})</span>
+              </label>
               {rows.map((tr) => {
                 const src = accMap.get(tr.sourceAccountId)
                 const tgt = accMap.get(tr.targetAccountId)
                 const sameCurrency = src && tgt && src.currency === tgt.currency
+                const isSelected = selectedIds.has(tr.id)
+                const srcName = src?.name ?? `Cuenta #${tr.sourceAccountId}`
+                const tgtName = tgt?.name ?? `Cuenta #${tr.targetAccountId}`
 
                 return (
-                  <div key={tr.id} className="space-y-2 px-4 py-3 text-sm">
+                  <div
+                    key={tr.id}
+                    className={cn(
+                      "space-y-2 px-4 py-3 text-sm transition-colors",
+                      isSelected && "bg-muted/30",
+                    )}
+                  >
                     <div className="flex items-start justify-between gap-3">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleRow(tr.id)}
+                        aria-label={`Seleccionar transferencia de ${srcName} a ${tgtName} del ${formatDate(tr.date)}`}
+                        className="mt-0.5 size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                      />
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-foreground">
                           <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -298,6 +429,16 @@ export default function EntreCuentasPage() {
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
                   <TableRow className="border-border/70 hover:bg-transparent">
+                    <TableHead className="h-10 w-10 px-4">
+                      <input
+                        ref={headerCheckboxRef}
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleAllVisible}
+                        aria-label="Seleccionar todos"
+                        className="size-4 cursor-pointer rounded border-border accent-primary align-middle"
+                      />
+                    </TableHead>
                     <TableHead className="h-10 w-32 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                       <button
                         type="button"
@@ -334,12 +475,28 @@ export default function EntreCuentasPage() {
                     const src = accMap.get(tr.sourceAccountId)
                     const tgt = accMap.get(tr.targetAccountId)
                     const sameCurrency = src && tgt && src.currency === tgt.currency
+                    const isSelected = selectedIds.has(tr.id)
+                    const srcName = src?.name ?? `Cuenta #${tr.sourceAccountId}`
+                    const tgtName = tgt?.name ?? `Cuenta #${tr.targetAccountId}`
 
                     return (
                       <TableRow
                         key={tr.id}
-                        className="border-border/60 transition-colors hover:bg-muted/40"
+                        data-state={isSelected ? "selected" : undefined}
+                        className={cn(
+                          "border-border/60 transition-colors hover:bg-muted/40",
+                          isSelected && "bg-muted/30",
+                        )}
                       >
+                        <TableCell className="w-10 px-4 py-3">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleRow(tr.id)}
+                            aria-label={`Seleccionar transferencia de ${srcName} a ${tgtName} del ${formatDate(tr.date)}`}
+                            className="size-4 cursor-pointer rounded border-border accent-primary align-middle"
+                          />
+                        </TableCell>
                         <TableCell className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-muted-foreground">
                           {formatDate(tr.date)}
                         </TableCell>
@@ -437,6 +594,15 @@ export default function EntreCuentasPage() {
         description="Al eliminar esta transferencia, se revertirá su impacto en los saldos de la cuenta de origen y destino. ¿Continuar?"
         confirmLabel="Eliminar"
         onConfirm={handleDeleteConfirm}
+      />
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        onOpenChange={setBulkConfirmOpen}
+        title="Eliminar transferencias seleccionadas"
+        description={`¿Seguro que querés eliminar ${selectedVisibleIds.length} ${selectedVisibleIds.length === 1 ? "transferencia seleccionada" : "transferencias seleccionadas"}? Se revertirá su impacto en los saldos de las cuentas de origen y destino. Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar"
+        onConfirm={handleBulkDeleteConfirm}
       />
     </>
   )
