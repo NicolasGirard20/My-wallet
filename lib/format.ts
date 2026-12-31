@@ -7,7 +7,7 @@ export const CURRENCY_META: Record<
   Currency,
   { label: string; symbol: string; code: string; locale: string; flag: string }
 > = {
-  USD: { label: "Dólares", symbol: "US$", code: "USD", locale: "en-US", flag: "🇺🇸" },
+  USD: { label: "Dólares", symbol: "US$", code: "USD", locale: "es-AR", flag: "🇺🇸" },
   ARS: { label: "Pesos", symbol: "$", code: "ARS", locale: "es-AR", flag: "🇦🇷" },
 }
 
@@ -17,15 +17,18 @@ export function formatCurrency(
   options: { compact?: boolean; showSign?: boolean } = {},
 ): string {
   const meta = CURRENCY_META[currency]
+  const abs = Math.abs(amount)
 
-  const formatter = new Intl.NumberFormat(meta.locale, {
-    style: "currency",
-    currency: meta.code,
-    maximumFractionDigits: options.compact ? 1 : 0,
+  const formattedNumber = new Intl.NumberFormat("es-AR", {
+    minimumFractionDigits: options.compact ? 0 : 2,
+    maximumFractionDigits: options.compact ? 1 : 2,
     notation: options.compact ? "compact" : "standard",
   })
+    .format(abs)
+    .replace(/\u00a0|\u202f/g, " ")
 
-  const formatted = formatter.format(Math.abs(amount))
+  const formatted = `${meta.symbol} ${formattedNumber}`
+
   if (options.showSign) {
     return `${amount >= 0 ? "+" : "-"}${formatted}`
   }

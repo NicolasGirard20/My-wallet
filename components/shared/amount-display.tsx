@@ -13,6 +13,17 @@ interface AmountDisplayProps {
   from?: Currency
 }
 
+export function resolveSignedAmount(
+  amount: number,
+  kind: "income" | "expense" | "neutral" = "neutral",
+  showSign = false,
+): number {
+  if (!showSign) return amount
+  if (kind === "expense") return -Math.abs(amount)
+  if (kind === "income") return Math.abs(amount)
+  return amount
+}
+
 export function AmountDisplay({
   value,
   kind = "neutral",
@@ -24,6 +35,7 @@ export function AmountDisplay({
   const { format, convert } = useCurrency()
 
   const amount = from ? convert(value, from) : value
+  const displayAmount = resolveSignedAmount(amount, kind, showSign)
 
   return (
     <span
@@ -34,7 +46,7 @@ export function AmountDisplay({
         className,
       )}
     >
-      {format(amount, { compact, showSign })}
+      {format(displayAmount, { compact, showSign })}
     </span>
   )
 }
