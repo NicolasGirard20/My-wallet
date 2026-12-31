@@ -182,3 +182,67 @@ export async function deleteTransaction(id: number, userId: number) {
     throw new Error("Error al eliminar la transacción")
   }
 }
+
+export async function deleteTransactions(ids: number[], userId: number) {
+  const uniqueIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id) && id > 0)))
+  if (uniqueIds.length === 0) return
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const transactions = await tx.transaction.findMany({
+        where: { id: { in: uniqueIds }, userId },
+      })
+
+      if (transactions.length !== uniqueIds.length) {
+        throw new Error("Una o más transacciones no fueron encontradas")
+      }
+
+      for (const transaction of transactions) {
+        if (transaction.savingGoalId) {
+          const goal = await tx.savingGoal.findUnique({
+            where: { id: transaction.savingGoalId, userId },
+          })
+          if (goal) {
+            const adjustment = transaction.kind === "expense" ? -transaction.amount : transaction.amount
+            const newSaved = Math.max(0, goal.saved + adjustment)
+            await tx.savingGoal.update({
+              where: { id: goal.id },
+              data: { saved: newSaved },
+            })
+          }
+        }
+
+        if (transaction.investmentContributionId) {
+          const contrib = await tx.investmentContribution.findUnique({
+            where: { id: transaction.investmentContributionId, userId },
+          })
+          if (contrib) {
+            const adjustment = transaction.kind === "expense" ? -transaction.amount : transaction.amount
+            const newInvested = Math.max(0, contrib.amount + adjustment)
+            await tx.investmentContribution.update({
+              where: { id: contrib.id },
+              data: { amount: newInvested },
+            })
+            await tx.investment.update({
+              where: { id: contrib.investmentId, userId },
+              data: {
+                invested: { increment: adjustment },
+                currentValue: { increment: adjustment },
+              },
+            })
+          }
+        }
+      }
+
+      await tx.transaction.deleteMany({
+        where: { id: { in: uniqueIds }, userId },
+      })
+    })
+  } catch (error) {
+    logger.error("deleteTransactions failed:", error)
+    if (error instanceof Error && error.message === "Una o más transacciones no fueron encontradas") {
+      throw error
+    }
+    throw new Error("Error al eliminar las transacciones")
+  }
+}

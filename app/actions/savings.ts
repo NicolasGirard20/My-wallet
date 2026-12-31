@@ -149,3 +149,13 @@ export async function deleteSavingGoalAction(id: number) {
     throw error
   }
 }
+
+export async function deleteSavingGoalsAction(ids: number[]): Promise<void> {
+  try {
+    const session = await requireSession()
+    await service.deleteSavingGoals(ids, session.userId)
+  } catch (error) {
+    logger.error("deleteSavingGoalsAction failed:", error)
+    throw error
+  }
+}

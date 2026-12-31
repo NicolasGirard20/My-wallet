@@ -193,3 +193,13 @@ export async function deleteTransactionAction(id: number) {
     throw error
   }
 }
+
+export async function deleteTransactionsAction(ids: number[]): Promise<void> {
+  try {
+    const session = await requireSession()
+    await service.deleteTransactions(ids, session.userId)
+  } catch (error) {
+    logger.error("deleteTransactionsAction failed:", error)
+    throw error
+  }
+}

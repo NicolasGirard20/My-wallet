@@ -268,3 +268,29 @@ export async function deleteAccountTransfer(id: number, userId: number) {
     throw new Error("Error al eliminar la transferencia")
   }
 }
+
+export async function deleteAccountTransfers(ids: number[], userId: number) {
+  const uniqueIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id) && id > 0)))
+  if (uniqueIds.length === 0) return
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const transfers = await tx.accountTransfer.findMany({
+        where: { id: { in: uniqueIds }, userId },
+        select: { id: true },
+      })
+      if (transfers.length !== uniqueIds.length) {
+        throw new Error("Una o más transferencias no fueron encontradas")
+      }
+      await tx.accountTransfer.deleteMany({
+        where: { id: { in: uniqueIds }, userId },
+      })
+    })
+  } catch (error) {
+    logger.error("deleteAccountTransfers failed:", error)
+    if (error instanceof Error && error.message === "Una o más transferencias no fueron encontradas") {
+      throw error
+    }
+    throw new Error("Error al eliminar las transferencias")
+  }
+}

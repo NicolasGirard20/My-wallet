@@ -2,6 +2,18 @@ import { prisma } from "@/app/service/db"
 import { logger } from "@/app/imports/dev"
 
 import type { Prisma } from "@prisma/client"
+import type { BulkDeleteResult } from "@/lib/types"
+
+function buildCategoryUsageReason(transactions: number, services: number): string {
+  const parts: string[] = []
+  if (transactions > 0) {
+    parts.push(`${transactions} ${transactions === 1 ? "transacción" : "transacciones"}`)
+  }
+  if (services > 0) {
+    parts.push(`${services} ${services === 1 ? "servicio" : "servicios"}`)
+  }
+  return `En uso por ${parts.join(" y ")}`
+}
 
 export async function getCategories(userId?: number) {
   try {
@@ -44,10 +56,100 @@ export async function updateCategory(id: number, userId: number, data: { name?: 
 
 export async function deleteCategory(id: number, userId: number) {
   try {
-    await prisma.category.delete({ where: { id, userId } })
+    await prisma.$transaction(async (tx) => {
+      const category = await tx.category.findFirst({
+        where: { id, userId },
+        select: {
+          id: true,
+          name: true,
+          _count: {
+            select: {
+              transactions: true,
+              services: true,
+            },
+          },
+        },
+      })
+
+      if (!category) {
+        throw new Error("Categoría no encontrada")
+      }
+
+      if (category._count.transactions > 0 || category._count.services > 0) {
+        throw new Error(
+          `No se puede eliminar "${category.name}": ${buildCategoryUsageReason(category._count.transactions, category._count.services)}`,
+        )
+      }
+
+      await tx.category.delete({ where: { id, userId } })
+    })
   } catch (error) {
     logger.error("deleteCategory failed:", error)
+    if (
+      error instanceof Error &&
+      (error.message === "Categoría no encontrada" || error.message.startsWith("No se puede eliminar"))
+    ) {
+      throw error
+    }
     throw new Error("Error al eliminar la categoría")
+  }
+}
+
+export async function deleteCategories(ids: number[], userId: number): Promise<BulkDeleteResult> {
+  const uniqueIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id) && id > 0)))
+  if (uniqueIds.length === 0) {
+    return { deletedIds: [], skipped: [] }
+  }
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const categories = await tx.category.findMany({
+        where: { id: { in: uniqueIds }, userId },
+        select: {
+          id: true,
+          name: true,
+          _count: {
+            select: {
+              transactions: true,
+              services: true,
+            },
+          },
+        },
+      })
+
+      if (categories.length !== uniqueIds.length) {
+        throw new Error("Una o más categorías no fueron encontradas")
+      }
+
+      const deletedIds: number[] = []
+      const skipped: BulkDeleteResult["skipped"] = []
+
+      for (const cat of categories) {
+        if (cat._count.transactions > 0 || cat._count.services > 0) {
+          skipped.push({
+            id: cat.id,
+            name: cat.name,
+            reason: buildCategoryUsageReason(cat._count.transactions, cat._count.services),
+          })
+        } else {
+          deletedIds.push(cat.id)
+        }
+      }
+
+      if (deletedIds.length > 0) {
+        await tx.category.deleteMany({
+          where: { id: { in: deletedIds }, userId },
+        })
+      }
+
+      return { deletedIds, skipped }
+    })
+  } catch (error) {
+    logger.error("deleteCategories failed:", error)
+    if (error instanceof Error && error.message === "Una o más categorías no fueron encontradas") {
+      throw error
+    }
+    throw new Error("Error al eliminar las categorías")
   }
 }
 

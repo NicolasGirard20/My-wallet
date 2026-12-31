@@ -3,7 +3,7 @@
 import { requireSession } from "@/app/lib/session"
 import * as service from "@/app/service/category.service"
 import { logger } from "@/app/imports/dev"
-import type { Category, TransactionKind } from "@/lib/types"
+import type { BulkDeleteResult, Category, TransactionKind } from "@/lib/types"
 
 export async function getCategoriesAction() {
   try {
@@ -60,6 +60,16 @@ export async function deleteCategoryAction(id: number) {
     await service.deleteCategory(id, session.userId)
   } catch (error) {
     logger.error("deleteCategoryAction failed:", error)
+    throw error
+  }
+}
+
+export async function deleteCategoriesAction(ids: number[]): Promise<BulkDeleteResult> {
+  try {
+    const session = await requireSession()
+    return await service.deleteCategories(ids, session.userId)
+  } catch (error) {
+    logger.error("deleteCategoriesAction failed:", error)
     throw error
   }
 }

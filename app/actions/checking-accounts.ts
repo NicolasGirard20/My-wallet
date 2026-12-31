@@ -247,3 +247,16 @@ export async function deleteAccountTransferAction(id: number): Promise<void> {
     throw new Error("Error al eliminar la transferencia")
   }
 }
+
+export async function deleteAccountTransfersAction(ids: number[]): Promise<void> {
+  try {
+    const session = await requireSession()
+    await service.deleteAccountTransfers(ids, session.userId)
+  } catch (error) {
+    logger.error("deleteAccountTransfersAction failed:", error)
+    if (error instanceof Error && error.message === "Una o más transferencias no fueron encontradas") {
+      throw error
+    }
+    throw new Error("Error al eliminar las transferencias")
+  }
+}

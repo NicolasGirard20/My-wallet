@@ -76,3 +76,29 @@ export async function deleteSavingGoal(id: number, userId: number) {
     throw new Error("Error al eliminar la meta de ahorro")
   }
 }
+
+export async function deleteSavingGoals(ids: number[], userId: number) {
+  const uniqueIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id) && id > 0)))
+  if (uniqueIds.length === 0) return
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const goals = await tx.savingGoal.findMany({
+        where: { id: { in: uniqueIds }, userId },
+        select: { id: true },
+      })
+      if (goals.length !== uniqueIds.length) {
+        throw new Error("Una o más metas de ahorro no fueron encontradas")
+      }
+      await tx.savingGoal.deleteMany({
+        where: { id: { in: uniqueIds }, userId },
+      })
+    })
+  } catch (error) {
+    logger.error("deleteSavingGoals failed:", error)
+    if (error instanceof Error && error.message === "Una o más metas de ahorro no fueron encontradas") {
+      throw error
+    }
+    throw new Error("Error al eliminar las metas de ahorro")
+  }
+}
