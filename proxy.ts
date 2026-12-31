@@ -21,7 +21,7 @@ const sessionOptions = {
 }
 
 const PUBLIC_ROUTES = ["/login"]
-const DASHBOARD_PREFIX = ["/inicio", "/transferencias", "/ahorros", "/inversiones", "/presupuestos", "/usuarios"]
+const DASHBOARD_PREFIX = ["/inicio", "/transferencias", "/ahorros", "/inversiones", "/presupuestos", "/servicios", "/categorias", "/usuarios"]
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl

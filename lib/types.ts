@@ -103,7 +103,7 @@ export interface Budget {
   startDate: string // ISO string date
   endDate: string // ISO string date
   amountLimit: number
-  categoryId: number | null
+  categoryIds: number[]
   currency: Currency
   checkingAccountId?: number | null
   isRecurring?: boolean
@@ -118,4 +118,52 @@ export interface BudgetConsumption {
   spent: number
   percentage: number
   status: BudgetStatus
+}
+
+export type ServiceFrequency = "once" | "weekly" | "monthly" | "bimonthly" | "yearly"
+
+export interface Service {
+  id: number
+  name: string
+  description?: string | null
+  amount: number
+  currency: Currency
+  dueDate: string // ISO string date
+  isRecurring: boolean
+  frequency?: ServiceFrequency | null
+  isActive: boolean
+  categoryId?: number | null
+  checkingAccountId?: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ServiceCycleStatus = "upcoming" | "due_soon" | "partial" | "paid" | "overdue" | "paused"
+
+export interface ServicePaymentSummary {
+  id: number
+  serviceId: number
+  cycleDate: string // ISO string date
+  transactionId: number
+  amount: number
+  currency: Currency
+  date: string // ISO string date
+  checkingAccountId?: number | null
+  description?: string
+}
+
+export interface ServiceCycle {
+  serviceId: number
+  cycleDate: string // ISO string date
+  expectedAmount: number
+  paidAmount: number
+  remainingAmount: number
+  currency: Currency
+  status: ServiceCycleStatus
+  payments: ServicePaymentSummary[]
+}
+
+export interface BulkDeleteResult {
+  deletedIds: number[]
+  skipped: Array<{ id: number; name: string; reason: string }>
 }

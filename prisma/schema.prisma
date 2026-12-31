@@ -24,19 +24,22 @@ model User {
   checkingAccounts        CheckingAccount[]
   accountTransfers        AccountTransfer[]
   budgets                 Budget[]
+  services                Service[]
+  servicePayments         ServicePayment[]
 }
 
 model Category {
-  id           Int           @id @default(autoincrement())
-  name         String
-  kind         String
-  color        String
-  userId       Int
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
-  budgets      Budget[]
+  id               Int              @id @default(autoincrement())
+  name             String
+  kind             String
+  color            String
+  userId           Int
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions     Transaction[]
+  budgetCategories BudgetCategory[]
+  services         Service[]
 }
 
 model Transaction {
@@ -58,6 +61,7 @@ model Transaction {
   investmentContribution   InvestmentContribution? @relation(fields: [investmentContributionId], references: [id], onDelete: SetNull)
   checkingAccount          CheckingAccount?        @relation(fields: [checkingAccountId], references: [id], onDelete: SetNull)
   user                     User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  servicePayment           ServicePayment?
 }
 
 model SavingGoal {
@@ -133,6 +137,7 @@ model CheckingAccount {
   investments             Investment[]
   investmentContributions InvestmentContribution[]
   budgets                 Budget[]
+  services                Service[]
 
   @@index([userId])
 }
@@ -162,7 +167,6 @@ model Budget {
   startDate          DateTime
   endDate            DateTime
   amountLimit        Float
-  categoryId         Int?
   currency           String           @default("ARS")
   checkingAccountId  Int?
   isRecurring        Boolean          @default(false)
@@ -171,9 +175,71 @@ model Budget {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
-  category          Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  budgetCategories  BudgetCategory[]
   user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   checkingAccount   CheckingAccount? @relation(fields: [checkingAccountId], references: [id], onDelete: SetNull)
 
   @@index([userId])
+}
+
+model BudgetCategory {
+  budgetId   Int
+  categoryId Int
+
+  budget   Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([budgetId, categoryId])
+  @@index([categoryId])
+}
+
+model Service {
+  id                Int                  @id @default(autoincrement())
+  name              String
+  description       String?
+  amount            Float
+  currency          String               @default("ARS")
+  dueDate           DateTime
+  isRecurring       Boolean              @default(false)
+  frequency         String?
+  isActive          Boolean              @default(true)
+  categoryId        Int?
+  checkingAccountId Int?
+  userId            Int
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category        Category?            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  checkingAccount CheckingAccount?     @relation(fields: [checkingAccountId], references: [id], onDelete: SetNull)
+  payments        ServicePayment[]
+  reminders       ServiceReminderLog[]
+
+  @@index([userId])
+}
+
+model ServicePayment {
+  id            Int      @id @default(autoincrement())
+  serviceId     Int
+  cycleDate     DateTime
+  transactionId Int      @unique
+  userId        Int
+  createdAt     DateTime @default(now())
+
+  service     Service     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId, cycleDate])
+}
+
+model ServiceReminderLog {
+  id        Int      @id @default(autoincrement())
+  serviceId Int
+  cycleDate DateTime
+  sentAt    DateTime @default(now())
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, cycleDate])
 }
