@@ -28,7 +28,7 @@ interface BudgetListProps {
 }
 
 export function BudgetList({ onCreateNew }: BudgetListProps) {
-  const { budgets, allTransactions, updateBudget, deleteBudget, selectedAccountId } = useData()
+  const { budgets, allTransactions, categories, updateBudget, deleteBudget, selectedAccountId } = useData()
   const { convert } = useCurrency()
 
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null)
@@ -50,7 +50,7 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
     let alertCount = 0
 
     for (const b of relevantBudgets) {
-      const consumption = calculateBudgetConsumption(b, allTransactions, convert)
+      const consumption = calculateBudgetConsumption(b, allTransactions, convert, categories)
       totalLimit += convert ? convert(b.amountLimit, b.currency || "ARS") : b.amountLimit
       totalSpent += consumption.spent
       if (consumption.status === "warning" || consumption.status === "danger") {
@@ -64,19 +64,19 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
       alertCount,
       count: relevantBudgets.length,
     }
-  }, [relevantBudgets, allTransactions, convert])
+  }, [relevantBudgets, allTransactions, convert, categories])
 
   const filteredBudgets = useMemo(() => {
     if (filter === "all") return relevantBudgets
 
     return relevantBudgets.filter((b) => {
-      const consumption = calculateBudgetConsumption(b, allTransactions, convert)
+      const consumption = calculateBudgetConsumption(b, allTransactions, convert, categories)
       if (filter === "alert") {
         return consumption.status === "warning" || consumption.status === "danger"
       }
       return consumption.status === "normal"
     })
-  }, [relevantBudgets, filter, allTransactions, convert])
+  }, [relevantBudgets, filter, allTransactions, convert, categories])
 
   async function handleSaveEdit(data: Omit<Budget, "id">) {
     if (!editingBudget) return

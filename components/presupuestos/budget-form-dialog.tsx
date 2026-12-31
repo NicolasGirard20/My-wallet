@@ -32,7 +32,7 @@ function getRecurringDateRange(frequency: BudgetFrequency) {
     startDate: "",
     endDate: "",
     amountLimit: 0,
-    categoryId: null,
+    categoryIds: [],
     currency: "ARS",
     isRecurring: true,
     recurringFrequency: frequency,
@@ -70,7 +70,7 @@ export function BudgetFormDialog({
   const [startDate, setStartDate] = useState("")
   const [endDate, setEndDate] = useState("")
   const [amountLimit, setAmountLimit] = useState("")
-  const [categoryId, setCategoryId] = useState<number | null>(null)
+  const [categoryIds, setCategoryIds] = useState<number[]>([])
   const [checkingAccountId, setCheckingAccountId] = useState<number | null>(null)
   const [currency, setCurrency] = useState<Currency>("ARS")
   const [isRecurring, setIsRecurring] = useState(false)
@@ -84,7 +84,7 @@ export function BudgetFormDialog({
         setStartDate(budget.startDate.slice(0, 10))
         setEndDate(budget.endDate.slice(0, 10))
         setAmountLimit(String(budget.amountLimit))
-        setCategoryId(budget.categoryId)
+        setCategoryIds(budget.categoryIds ?? [])
         setCheckingAccountId(budget.checkingAccountId ?? null)
         setCurrency(budget.currency ?? "ARS")
         setIsRecurring(Boolean(budget.isRecurring))
@@ -95,7 +95,7 @@ export function BudgetFormDialog({
         setStartDate(defaults.start)
         setEndDate(defaults.end)
         setAmountLimit("")
-        setCategoryId(null)
+        setCategoryIds([])
         setIsRecurring(false)
         setRecurringFrequency("monthly")
         if (activeAccount) {
@@ -141,7 +141,7 @@ export function BudgetFormDialog({
         startDate: new Date(startDate).toISOString(),
         endDate: new Date(endDate).toISOString(),
         amountLimit: parsedLimit,
-        categoryId,
+        categoryIds,
         currency,
         checkingAccountId,
         isRecurring,
@@ -241,22 +241,58 @@ export function BudgetFormDialog({
             </div>
 
             <Field>
-              <FieldLabel htmlFor="budget-category">Categoría</FieldLabel>
-              <select
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel htmlFor="budget-category">Categorías</FieldLabel>
+                {categoryIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCategoryIds([])}
+                    className="text-xs font-medium text-primary hover:underline cursor-pointer"
+                  >
+                    Limpiar (Global)
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {categoryIds.length === 0
+                  ? "Todas las categorías (Global)"
+                  : `${categoryIds.length} ${categoryIds.length === 1 ? "categoría seleccionada" : "categorías seleccionadas"}`}
+              </p>
+              <div
                 id="budget-category"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm shadow-xs transition-colors"
-                value={categoryId === null ? "" : String(categoryId)}
-                onChange={(e) =>
-                  setCategoryId(e.target.value === "" ? null : Number(e.target.value))
-                }
+                role="group"
+                aria-label="Categorías"
+                className="max-h-48 overflow-y-auto rounded-md border bg-background p-2 space-y-1"
               >
-                <option value="">Todas las categorías (Global)</option>
-                {expenseCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                {expenseCategories.map((c) => {
+                  const checked = categoryIds.includes(c.id)
+                  return (
+                    <label
+                      key={c.id}
+                      className="flex items-center gap-2 rounded px-2 py-1.5 text-sm cursor-pointer select-none hover:bg-muted/60"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setCategoryIds((prev) =>
+                            e.target.checked
+                              ? [...prev, c.id]
+                              : prev.filter((id) => id !== c.id),
+                          )
+                        }}
+                        className="size-4 rounded border-input accent-primary"
+                      />
+                      <span>{c.name}</span>
+                    </label>
+                  )
+                })}
+                {expenseCategories.length === 0 && (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                    No hay categorías de gasto disponibles.
+                  </p>
+                )}
+              </div>
             </Field>
 
             <div className="space-y-3 rounded-md border bg-muted/30 p-3">

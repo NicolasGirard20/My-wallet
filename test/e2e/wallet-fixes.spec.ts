@@ -269,7 +269,7 @@ test.describe.serial("My Wallet — Validación E2E de correcciones y nuevas fun
 
     await page.locator("#budget-name").fill("Comida Mensual E2E")
     await page.locator("#budget-limit").fill("3000")
-    await page.locator("#budget-category").selectOption({ label: "Comida" })
+    await page.locator("#budget-category").getByLabel("Comida").check()
     await page.getByLabel("Presupuesto repetitivo").check()
 
     const freqSelect = page.locator("#budget-frequency")

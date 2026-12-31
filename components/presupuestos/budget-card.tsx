@@ -30,10 +30,10 @@ export function BudgetCard({ budget, onEdit, onDelete }: BudgetCardProps) {
   const { allTransactions, categories, checkingAccounts } = useData()
   const { convert } = useCurrency()
 
-  const consumption = calculateBudgetConsumption(budget, allTransactions, convert)
-  const category = budget.categoryId
-    ? categories.find((c) => c.id === budget.categoryId)
-    : null
+  const consumption = calculateBudgetConsumption(budget, allTransactions, convert, categories)
+  const selectedCategories = budget.categoryIds
+    .map((id) => categories.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c))
   const linkedAccount = budget.checkingAccountId
     ? checkingAccounts.find((a) => a.id === budget.checkingAccountId)
     : null
@@ -49,10 +49,14 @@ export function BudgetCard({ budget, onEdit, onDelete }: BudgetCardProps) {
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 flex-wrap">
             <CardTitle className="text-base font-semibold">{budget.name}</CardTitle>
-            {category ? (
-              <Badge variant="outline" className="text-xs">
-                {category.name}
-              </Badge>
+            {selectedCategories.length > 0 ? (
+              <div className="flex flex-wrap gap-1">
+                {selectedCategories.map((category) => (
+                  <Badge key={category.id} variant="outline" className="text-xs">
+                    {category.name}
+                  </Badge>
+                ))}
+              </div>
             ) : (
               <Badge variant="secondary" className="text-xs">
                 Todas las categorías
