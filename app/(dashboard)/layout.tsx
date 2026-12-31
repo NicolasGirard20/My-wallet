@@ -10,6 +10,7 @@ import { MobileNav } from "@/components/layout/mobile-nav"
 import { CheckingAccountSelector } from "@/components/layout/checking-account-selector"
 import { FloatingQuickCreate } from "@/components/layout/floating-quick-create"
 import { FloatingCalculator } from "@/components/calculator/floating-calculator"
+import { ServiceDuePrompt } from "@/components/servicios/service-due-prompt"
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
@@ -52,12 +53,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
+        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 pb-28 sm:p-6 sm:pb-32 lg:p-8">
           {children}
         </main>
       </div>
       <FloatingQuickCreate />
       <FloatingCalculator />
+      <ServiceDuePrompt />
     </div>
   )
 }

@@ -1,12 +1,13 @@
 "use client"
 
 import { useState } from "react"
-import { ArrowLeftRight, PiggyBank, Plus, Target, TrendingUp } from "lucide-react"
+import { ArrowLeftRight, CalendarClock, PiggyBank, Plus, Target, TrendingUp } from "lucide-react"
 import { toast } from "sonner"
 
 import { SavingFormDialog } from "@/components/ahorros/saving-form-dialog"
 import { InvestmentFormDialog } from "@/components/inversiones/investment-form-dialog"
 import { BudgetFormDialog } from "@/components/presupuestos/budget-form-dialog"
+import { ServiceFormDialog } from "@/components/servicios/service-form-dialog"
 import { TransactionForm } from "@/components/transferencias/transaction-form"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,7 +22,7 @@ import {
 import { useData } from "@/context/data-context"
 import type { Budget } from "@/lib/types"
 
-type QuickCreateModal = "transaction" | "saving" | "budget" | "investment" | null
+type QuickCreateModal = "transaction" | "service" | "saving" | "budget" | "investment" | null
 
 export function FloatingQuickCreate() {
   const { addBudget } = useData()
@@ -41,7 +42,7 @@ export function FloatingQuickCreate() {
               size="icon"
               title="Creación rápida"
               aria-label="Creación rápida"
-              className="fixed bottom-20 right-6 z-40 size-12 rounded-full bg-primary text-primary-foreground shadow-lg transition-all hover:scale-105 hover:bg-primary/90 active:scale-95"
+              className="fixed bottom-30 right-6 z-40 size-12 rounded-full bg-primary text-primary-foreground shadow-lg transition-all hover:scale-105 hover:bg-primary/90 active:scale-95"
             >
               <Plus className="size-5" />
             </Button>
@@ -55,6 +56,10 @@ export function FloatingQuickCreate() {
             <DropdownMenuItem onClick={() => setActiveModal("transaction")}>
               <ArrowLeftRight className="size-4" />
               Transferencias
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setActiveModal("service")}>
+              <CalendarClock className="size-4" />
+              Nuevo servicio
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setActiveModal("saving")}>
               <PiggyBank className="size-4" />
@@ -98,6 +103,13 @@ export function FloatingQuickCreate() {
 
       <InvestmentFormDialog
         open={activeModal === "investment"}
+        onOpenChange={(open) => {
+          if (!open) setActiveModal(null)
+        }}
+      />
+
+      <ServiceFormDialog
+        open={activeModal === "service"}
         onOpenChange={(open) => {
           if (!open) setActiveModal(null)
         }}
