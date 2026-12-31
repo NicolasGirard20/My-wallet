@@ -24,9 +24,19 @@ interface BudgetCardProps {
   budget: Budget
   onEdit: (budget: Budget) => void
   onDelete: (id: number) => void
+  selectable?: boolean
+  selected?: boolean
+  onToggleSelect?: (id: number) => void
 }
 
-export function BudgetCard({ budget, onEdit, onDelete }: BudgetCardProps) {
+export function BudgetCard({
+  budget,
+  onEdit,
+  onDelete,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
+}: BudgetCardProps) {
   const { allTransactions, categories, checkingAccounts } = useData()
   const { convert } = useCurrency()
 
@@ -44,10 +54,27 @@ export function BudgetCard({ budget, onEdit, onDelete }: BudgetCardProps) {
   const isOverbudget = consumption.percentage >= 100
 
   return (
-    <Card className="flex flex-col justify-between overflow-hidden shadow-xs">
+    <Card
+      onClick={selectable ? () => onToggleSelect?.(budget.id) : undefined}
+      className={cn(
+        "flex flex-col justify-between overflow-hidden shadow-xs transition-all duration-200",
+        selectable && "cursor-pointer hover:border-primary/50 hover:shadow-md active:scale-[0.99]",
+        selectable && selected && "border-primary/60 ring-1 ring-primary/30",
+      )}
+    >
       <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 flex-wrap">
+            {selectable && (
+              <input
+                type="checkbox"
+                checked={selected}
+                onClick={(e) => e.stopPropagation()}
+                onChange={() => onToggleSelect?.(budget.id)}
+                className="size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                aria-label={`Seleccionar ${budget.name}`}
+              />
+            )}
             <CardTitle className="text-base font-semibold">{budget.name}</CardTitle>
             {selectedCategories.length > 0 ? (
               <div className="flex flex-wrap gap-1">
@@ -84,7 +111,7 @@ export function BudgetCard({ budget, onEdit, onDelete }: BudgetCardProps) {
           </p>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           <Button
             variant="ghost"
             size="icon-sm"

@@ -158,3 +158,29 @@ export async function deleteBudget(id: number, userId: number) {
     throw new Error("Error al eliminar el presupuesto")
   }
 }
+
+export async function deleteBudgets(ids: number[], userId: number) {
+  const uniqueIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id) && id > 0)))
+  if (uniqueIds.length === 0) return
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const budgets = await tx.budget.findMany({
+        where: { id: { in: uniqueIds }, userId },
+        select: { id: true },
+      })
+      if (budgets.length !== uniqueIds.length) {
+        throw new Error("Uno o más presupuestos no fueron encontrados")
+      }
+      await tx.budget.deleteMany({
+        where: { id: { in: uniqueIds }, userId },
+      })
+    })
+  } catch (error) {
+    logger.error("deleteBudgets failed:", error)
+    if (error instanceof Error && error.message === "Uno o más presupuestos no fueron encontrados") {
+      throw error
+    }
+    throw new Error("Error al eliminar los presupuestos")
+  }
+}

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useData } from "@/context/data-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { formatDate, validateDate } from "@/lib/format"
 
 export default function InversionDetallePage() {
@@ -55,7 +56,7 @@ export default function InversionDetallePage() {
   }
 
   function handleAddContribution() {
-    const rawAmount = Number(amount)
+    const rawAmount = parseCurrencyInput(amount)
     if (!Number.isFinite(rawAmount) || rawAmount <= 0) return
     if (!investment) return
 
@@ -83,7 +84,7 @@ export default function InversionDetallePage() {
   }
 
   function handleUpdateValue() {
-    const parsed = Number(newValue)
+    const parsed = parseCurrencyInput(newValue)
     if (!Number.isFinite(parsed) || parsed < 0 || !investment) return
     updateInvestment(investment.id, { currentValue: parsed })
     setUpdateValueOpen(false)
@@ -92,7 +93,7 @@ export default function InversionDetallePage() {
   function handleEditContribution(contrib: { id: number; amount: number; date: string; note?: string }) {
     setEditingContrib({
       id: contrib.id,
-      amount: String(Math.abs(contrib.amount)),
+      amount: formatLiveCurrencyInput(String(Math.abs(contrib.amount)).replace(".", ",")),
       date: contrib.date.slice(0, 10),
       note: contrib.note ?? "",
     })
@@ -100,7 +101,7 @@ export default function InversionDetallePage() {
 
   function handleSaveEditContribution() {
     if (!editingContrib || !investment) return
-    const parsed = Number(editingContrib.amount)
+    const parsed = parseCurrencyInput(editingContrib.amount)
     if (!Number.isFinite(parsed) || parsed <= 0) return
     const parsedDate = validateDate(editingContrib.date)
     if (!parsedDate) return
@@ -124,7 +125,7 @@ export default function InversionDetallePage() {
         description={investment.description}
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => { setNewValue(String(investment.currentValue)); setUpdateValueOpen(true) }}>
+            <Button variant="outline" onClick={() => { setNewValue(formatLiveCurrencyInput(String(investment.currentValue).replace(".", ","))); setUpdateValueOpen(true) }}>
               <RefreshCw className="size-4" data-icon="inline-start" />
               Actualizar valor
             </Button>
@@ -255,11 +256,11 @@ export default function InversionDetallePage() {
             <div className="space-y-2">
               <label className="text-sm font-medium">Monto</label>
               <Input
-                type="number"
-                min="0.01"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                className="tabular-nums"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => setAmount(formatLiveCurrencyInput(e.target.value))}
                 placeholder="Ej: 500"
               />
             </div>
@@ -310,7 +311,14 @@ export default function InversionDetallePage() {
         <div className="space-y-4 py-4">
           <div className="space-y-2">
             <label className="text-sm font-medium">Nuevo valor actual</label>
-            <Input type="number" min="0" value={newValue} onChange={(e) => setNewValue(e.target.value)} />
+            <Input
+              type="text"
+              inputMode="decimal"
+              placeholder="0,00"
+              className="tabular-nums"
+              value={newValue}
+              onChange={(e) => setNewValue(formatLiveCurrencyInput(e.target.value))}
+            />
           </div>
         </div>
       </ConfirmDialog>
@@ -337,7 +345,14 @@ export default function InversionDetallePage() {
         <div className="space-y-4 py-4">
           <div className="space-y-2">
             <label className="text-sm font-medium">Monto</label>
-            <Input type="number" value={editingContrib?.amount ?? ""} onChange={(e) => setEditingContrib((prev) => prev ? { ...prev, amount: e.target.value } : null)} placeholder="Positivo para aporte, negativo para retiro" />
+            <Input
+              type="text"
+              inputMode="decimal"
+              className="tabular-nums"
+              value={editingContrib?.amount ?? ""}
+              onChange={(e) => setEditingContrib((prev) => prev ? { ...prev, amount: formatLiveCurrencyInput(e.target.value) } : null)}
+              placeholder="Ej: 500"
+            />
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Fecha</label>

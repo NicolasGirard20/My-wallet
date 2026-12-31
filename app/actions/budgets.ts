@@ -253,3 +253,19 @@ export async function deleteBudgetAction(id: number): Promise<{ success: boolean
     throw new Error("Error al eliminar el presupuesto")
   }
 }
+
+export async function deleteBudgetsAction(ids: number[]): Promise<{ success: boolean }> {
+  try {
+    const session = await requireSession()
+    if (!Array.isArray(ids)) throw new Error("IDs inválidos")
+
+    await service.deleteBudgets(ids, session.userId)
+    return { success: true }
+  } catch (error) {
+    logger.error("deleteBudgetsAction failed:", error)
+    if (error instanceof Error) {
+      throw error
+    }
+    throw new Error("Error al eliminar los presupuestos")
+  }
+}

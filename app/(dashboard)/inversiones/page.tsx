@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { useData } from "@/context/data-context"
 import { useCurrency } from "@/context/currency-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { formatDate } from "@/lib/format"
 import type { Investment } from "@/lib/types"
 
@@ -21,7 +22,7 @@ export default function InversionesPage() {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
-  const [currentValue, setCurrentValue] = useState("1000")
+  const [currentValue, setCurrentValue] = useState("1.000")
   const [checkingAccountId, setCheckingAccountId] = useState<number | null>(null)
 
   const [editingInv, setEditingInv] = useState<Investment | null>(null)
@@ -42,7 +43,7 @@ export default function InversionesPage() {
   }
 
   function handleSubmit() {
-    const parsed = Number(currentValue)
+    const parsed = parseCurrencyInput(currentValue)
     if (!name.trim() || !Number.isFinite(parsed) || parsed <= 0) return
     const acc = checkingAccounts.find((a) => a.id === checkingAccountId)
 
@@ -57,7 +58,7 @@ export default function InversionesPage() {
     setOpen(false)
     setName("")
     setDescription("")
-    setCurrentValue("1000")
+    setCurrentValue("1.000")
     setCheckingAccountId(null)
   }
 
@@ -65,13 +66,13 @@ export default function InversionesPage() {
     setEditingInv(inv)
     setEditName(inv.name)
     setEditDescription(inv.description)
-    setEditCurrentValue(String(inv.currentValue))
+    setEditCurrentValue(formatLiveCurrencyInput(String(inv.currentValue).replace(".", ",")))
     setEditCheckingAccountId(inv.checkingAccountId ?? null)
   }
 
   function handleSaveEdit() {
     if (!editingInv) return
-    const parsed = Number(editCurrentValue)
+    const parsed = parseCurrencyInput(editCurrentValue)
     if (!editName.trim() || !Number.isFinite(parsed) || parsed < 0) return
     updateInvestment(editingInv.id, {
       name: editName.trim(),
@@ -112,7 +113,14 @@ export default function InversionesPage() {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Valor invertido inicial</label>
-              <Input type="number" min="0" value={currentValue} onChange={(e) => setCurrentValue(e.target.value)} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                placeholder="0,00"
+                className="tabular-nums"
+                value={currentValue}
+                onChange={(e) => setCurrentValue(formatLiveCurrencyInput(e.target.value))}
+              />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Cuenta Corriente de origen</label>
@@ -215,7 +223,14 @@ export default function InversionesPage() {
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Valor actual</label>
-            <Input type="number" min="0" value={editCurrentValue} onChange={(e) => setEditCurrentValue(e.target.value)} />
+            <Input
+              type="text"
+              inputMode="decimal"
+              placeholder="0,00"
+              className="tabular-nums"
+              value={editCurrentValue}
+              onChange={(e) => setEditCurrentValue(formatLiveCurrencyInput(e.target.value))}
+            />
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Cuenta Corriente asociada</label>

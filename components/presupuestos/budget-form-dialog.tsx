@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { useData } from "@/context/data-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { getEffectiveBudgetPeriod } from "@/lib/selectors"
 import type { Budget, BudgetFrequency, Currency } from "@/lib/types"
 
@@ -83,7 +84,7 @@ export function BudgetFormDialog({
         setName(budget.name)
         setStartDate(budget.startDate.slice(0, 10))
         setEndDate(budget.endDate.slice(0, 10))
-        setAmountLimit(String(budget.amountLimit))
+        setAmountLimit(formatLiveCurrencyInput(String(budget.amountLimit).replace(".", ",")))
         setCategoryIds(budget.categoryIds ?? [])
         setCheckingAccountId(budget.checkingAccountId ?? null)
         setCurrency(budget.currency ?? "ARS")
@@ -118,7 +119,7 @@ export function BudgetFormDialog({
       return
     }
 
-    const parsedLimit = Number(amountLimit)
+    const parsedLimit = parseCurrencyInput(amountLimit)
     if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
       toast.error("El monto límite debe ser un número positivo")
       return
@@ -213,12 +214,12 @@ export function BudgetFormDialog({
                   <FieldLabel htmlFor="budget-limit">Monto Límite</FieldLabel>
                   <Input
                     id="budget-limit"
-                    type="number"
-                    step="any"
-                    min="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    className="tabular-nums"
                     value={amountLimit}
-                    placeholder="0.00"
-                    onChange={(e) => setAmountLimit(e.target.value)}
+                    placeholder="0,00"
+                    onChange={(e) => setAmountLimit(formatLiveCurrencyInput(e.target.value))}
                     required
                   />
                 </Field>

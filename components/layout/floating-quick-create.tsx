@@ -42,7 +42,7 @@ export function FloatingQuickCreate() {
               size="icon"
               title="Creación rápida"
               aria-label="Creación rápida"
-              className="fixed bottom-30 right-6 z-40 size-12 rounded-full bg-primary text-primary-foreground shadow-lg transition-all hover:scale-105 hover:bg-primary/90 active:scale-95"
+              className="fixed bottom-20 right-6 z-40 size-12 rounded-full bg-primary text-primary-foreground shadow-lg transition-all hover:scale-105 hover:bg-primary/90 active:scale-95"
             >
               <Plus className="size-5" />
             </Button>

@@ -17,6 +17,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useCurrency } from "@/context/currency-context"
 import { useData } from "@/context/data-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 
 interface InvestmentFormDialogProps {
   open: boolean
@@ -29,7 +30,7 @@ export function InvestmentFormDialog({ open, onOpenChange }: InvestmentFormDialo
 
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
-  const [currentValue, setCurrentValue] = useState("1000")
+  const [currentValue, setCurrentValue] = useState("1.000")
   const [checkingAccountId, setCheckingAccountId] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -37,7 +38,7 @@ export function InvestmentFormDialog({ open, onOpenChange }: InvestmentFormDialo
     if (!open) return
     setName("")
     setDescription("")
-    setCurrentValue("1000")
+    setCurrentValue("1.000")
     const defaultAcc =
       selectedAccountId !== "all"
         ? checkingAccounts.find((a) => a.id === selectedAccountId)
@@ -54,7 +55,7 @@ export function InvestmentFormDialog({ open, onOpenChange }: InvestmentFormDialo
       return
     }
 
-    const parsedValue = Number(currentValue)
+    const parsedValue = parseCurrencyInput(currentValue)
     if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
       toast.error("El valor invertido inicial debe ser un número positivo")
       return
@@ -115,11 +116,12 @@ export function InvestmentFormDialog({ open, onOpenChange }: InvestmentFormDialo
               <FieldLabel htmlFor="investment-value">Valor invertido inicial</FieldLabel>
               <Input
                 id="investment-value"
-                type="number"
-                min="0.01"
-                step="any"
+                type="text"
+                inputMode="decimal"
+                placeholder="0,00"
+                className="tabular-nums"
                 value={currentValue}
-                onChange={(e) => setCurrentValue(e.target.value)}
+                onChange={(e) => setCurrentValue(formatLiveCurrencyInput(e.target.value))}
                 required
               />
             </Field>

@@ -43,6 +43,7 @@ import {
   createBudgetAction,
   updateBudgetAction,
   deleteBudgetAction,
+  deleteBudgetsAction,
 } from "@/app/actions/budgets"
 import {
   getServicesAction,
@@ -168,6 +169,7 @@ interface DataContextValue {
   addBudget: (data: Omit<Budget, "id">) => Promise<Budget>
   updateBudget: (id: number, data: Partial<Omit<Budget, "id">>) => Promise<Budget>
   deleteBudget: (id: number) => Promise<void>
+  deleteBudgets: (ids: number[]) => Promise<void>
 
   services: Service[]
   dueServiceCycles: ServiceCycle[]
@@ -702,6 +704,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setBudgets(bdgs)
   }, [])
 
+  const deleteBudgets = useCallback(async (ids: number[]) => {
+    await deleteBudgetsAction(ids)
+    const bdgs = await getBudgetsAction()
+    setBudgets(bdgs)
+  }, [])
+
   const refreshServices = useCallback(async () => {
     const [svcs, due] = await Promise.all([
       getServicesAction(),
@@ -783,6 +791,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       addBudget,
       updateBudget,
       deleteBudget,
+      deleteBudgets,
       services,
       dueServiceCycles,
       addService,
@@ -836,6 +845,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       addBudget,
       updateBudget,
       deleteBudget,
+      deleteBudgets,
       services,
       dueServiceCycles,
       addService,

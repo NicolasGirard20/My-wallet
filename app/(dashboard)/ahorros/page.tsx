@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
-import { CreditCard, MinusCircle, Plus, PlusCircle, Target, Trash2, TrendingUp } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { CreditCard, MinusCircle, Plus, PlusCircle, Search, Target, Trash2, TrendingUp, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/components/layout/page-header"
@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { useData } from "@/context/data-context"
 import { useCurrency } from "@/context/currency-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { formatDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { SavingGoal } from "@/lib/types"
@@ -22,7 +23,7 @@ export default function AhorrosPage() {
   const { currency: globalCurrency } = useCurrency()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
-  const [target, setTarget] = useState("1000")
+  const [target, setTarget] = useState("1.000")
   const [saved, setSaved] = useState("0")
   const [color, setColor] = useState("--chart-1")
   const [deadline, setDeadline] = useState("")
@@ -44,37 +45,61 @@ export default function AhorrosPage() {
   const [withdrawAccountId, setWithdrawAccountId] = useState<number | null>(null)
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
-  const selectAllRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setSelectedIds(new Set())
+    setSelectionMode(false)
   }, [selectedAccountId])
 
-  const visibleIds = useMemo(() => new Set(savings.map((g) => g.id)), [savings])
+  const filteredSavings = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return savings
+
+    return savings.filter((goal) => {
+      if (goal.name.toLowerCase().includes(query)) return true
+      if ((goal.currency || "").toLowerCase().includes(query)) return true
+      const linkedAccount = checkingAccounts.find((a) => a.id === goal.checkingAccountId)
+      return linkedAccount ? linkedAccount.name.toLowerCase().includes(query) : false
+    })
+  }, [savings, searchQuery, checkingAccounts])
+
+  const visibleIds = useMemo(() => new Set(filteredSavings.map((g) => g.id)), [filteredSavings])
   const effectiveSelectedIds = useMemo(
     () => Array.from(selectedIds).filter((id) => visibleIds.has(id)),
     [selectedIds, visibleIds],
   )
-  const allSelected = savings.length > 0 && effectiveSelectedIds.length === savings.length
-  const someSelected = effectiveSelectedIds.length > 0 && !allSelected
+  const allSelected = filteredSavings.length > 0 && effectiveSelectedIds.length === filteredSavings.length
 
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = someSelected
+  const selectionButtonLabel = !selectionMode
+    ? "Seleccionar"
+    : allSelected
+      ? "Quitar selección"
+      : "Seleccionar todos"
+
+  function handleSelectionAction() {
+    if (!selectionMode) {
+      setSelectionMode(true)
+      return
     }
-  }, [someSelected])
-
-  function toggleSelectAll() {
     if (allSelected) {
       setSelectedIds(new Set())
+      setSelectionMode(false)
     } else {
-      setSelectedIds(new Set(savings.map((g) => g.id)))
+      setSelectedIds(new Set(filteredSavings.map((g) => g.id)))
     }
   }
 
+  function handleCancelSelection() {
+    setSelectedIds(new Set())
+    setSelectionMode(false)
+  }
+
   function toggleSelectOne(id: number) {
+    if (!selectionMode) return
     setSelectedIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -89,6 +114,7 @@ export default function AhorrosPage() {
     try {
       await deleteSavings(ids)
       setSelectedIds(new Set())
+      setSelectionMode(false)
       toast.success(
         ids.length === 1
           ? "1 meta de ahorro eliminada"
@@ -109,8 +135,8 @@ export default function AhorrosPage() {
   }
 
   function handleSubmit() {
-    const parsedTarget = Number(target)
-    const parsedSaved = Number(saved)
+    const parsedTarget = parseCurrencyInput(target)
+    const parsedSaved = parseCurrencyInput(saved)
     if (!name.trim() || !Number.isFinite(parsedTarget) || parsedTarget <= 0) return
     const acc = checkingAccounts.find((a) => a.id === checkingAccountId)
     addSaving({
@@ -124,7 +150,7 @@ export default function AhorrosPage() {
     })
     setOpen(false)
     setName("")
-    setTarget("1000")
+    setTarget("1.000")
     setSaved("0")
     setColor("--chart-1")
     setDeadline("")
@@ -134,7 +160,7 @@ export default function AhorrosPage() {
   function handleEdit(goal: SavingGoal) {
     setEditingGoal(goal)
     setEditName(goal.name)
-    setEditTarget(String(goal.target))
+    setEditTarget(formatLiveCurrencyInput(String(goal.target).replace(".", ",")))
     setEditColor(goal.color)
     setEditDeadline(goal.deadline ? goal.deadline.slice(0, 10) : "")
     setEditCheckingAccountId(goal.checkingAccountId ?? null)
@@ -142,7 +168,7 @@ export default function AhorrosPage() {
 
   function handleSaveEdit() {
     if (!editingGoal) return
-    const parsedTarget = Number(editTarget)
+    const parsedTarget = parseCurrencyInput(editTarget)
     if (!editName.trim() || !Number.isFinite(parsedTarget) || parsedTarget <= 0) return
     updateSaving(editingGoal.id, {
       name: editName.trim(),
@@ -167,7 +193,7 @@ export default function AhorrosPage() {
 
   function handleConfirmDeposit() {
     if (!depositGoal) return
-    const amount = Number(depositAmount)
+    const amount = parseCurrencyInput(depositAmount)
     if (!Number.isFinite(amount) || amount <= 0) return
     const newSaved = depositGoal.saved + amount
     updateSaving(
@@ -192,7 +218,7 @@ export default function AhorrosPage() {
 
   function handleConfirmWithdraw() {
     if (!withdrawGoal) return
-    const amount = Number(withdrawAmount)
+    const amount = parseCurrencyInput(withdrawAmount)
     if (!Number.isFinite(amount) || amount <= 0 || amount > withdrawGoal.saved) return
     const newSaved = Math.max(0, withdrawGoal.saved - amount)
     updateSaving(
@@ -230,11 +256,25 @@ export default function AhorrosPage() {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Objetivo</label>
-              <Input type="number" min="0" value={target} onChange={(e) => setTarget(e.target.value)} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                placeholder="0,00"
+                className="tabular-nums"
+                value={target}
+                onChange={(e) => setTarget(formatLiveCurrencyInput(e.target.value))}
+              />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Ahorrado inicial</label>
-              <Input type="number" min="0" value={saved} onChange={(e) => setSaved(e.target.value)} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                placeholder="0,00"
+                className="tabular-nums"
+                value={saved}
+                onChange={(e) => setSaved(formatLiveCurrencyInput(e.target.value))}
+              />
             </div>
             <div className="space-y-2 md:col-span-2">
               <label className="text-sm font-medium">Cuenta Corriente asociada</label>
@@ -269,73 +309,106 @@ export default function AhorrosPage() {
 
       {savings.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
-              <input
-                ref={selectAllRef}
-                type="checkbox"
-                checked={allSelected}
-                onChange={toggleSelectAll}
-                className="size-4 cursor-pointer rounded border-border accent-primary"
-                aria-label="Seleccionar todos"
-              />
-              <span>Seleccionar todos</span>
-            </label>
-            {effectiveSelectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant={selectionMode ? "secondary" : "outline"}
+              onClick={handleSelectionAction}
+              disabled={!selectionMode && filteredSavings.length === 0}
+              className="h-8 text-xs"
+            >
+              {selectionButtonLabel}
+            </Button>
+            {selectionMode && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleCancelSelection}
+                className="h-8 text-xs"
+              >
+                Cancelar
+              </Button>
+            )}
+            {selectionMode && effectiveSelectedIds.length > 0 && (
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 {effectiveSelectedIds.length}{" "}
                 {effectiveSelectedIds.length === 1 ? "seleccionada" : "seleccionadas"}
               </span>
             )}
           </div>
-          {effectiveSelectedIds.length > 0 && (
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setSelectedIds(new Set())}
-              >
-                Limpiar
-              </Button>
+
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar meta de ahorro..."
+                aria-label="Buscar meta de ahorro"
+                className="h-8 pl-8 pr-8 text-xs"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+
+            {selectionMode && effectiveSelectedIds.length > 0 && (
               <Button
                 variant="destructive"
                 size="sm"
                 onClick={() => setConfirmBulkDelete(true)}
+                className="h-8 text-xs"
               >
-                <Trash2 className="size-4" data-icon="inline-start" />
+                <Trash2 className="size-3.5" data-icon="inline-start" />
                 Eliminar seleccionados ({effectiveSelectedIds.length})
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {savings.map((goal) => {
-          const progress = Math.min((goal.saved / goal.target) * 100, 100)
-          const linkedAccount = checkingAccounts.find((a) => a.id === goal.checkingAccountId)
-          const isSelected = selectedIds.has(goal.id)
+      {savings.length > 0 && filteredSavings.length === 0 ? (
+        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+          No hay metas de ahorro que coincidan con tu búsqueda.
+        </div>
+      ) : (
+        <div className="max-h-[65dvh] min-h-[260px] overflow-y-auto px-1 pt-1 pb-2">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredSavings.map((goal) => {
+            const progress = Math.min((goal.saved / goal.target) * 100, 100)
+            const linkedAccount = checkingAccounts.find((a) => a.id === goal.checkingAccountId)
+            const isSelected = selectedIds.has(goal.id)
 
-          return (
-            <Card
-              key={goal.id}
-              onClick={() => handleEdit(goal)}
-              className={cn(
-                "cursor-pointer overflow-hidden transition-all duration-200 hover:border-primary/50 hover:shadow-md active:scale-[0.99]",
-                isSelected && "border-primary/60 ring-1 ring-primary/30",
-              )}
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => toggleSelectOne(goal.id)}
-                      className="size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
-                      aria-label={`Seleccionar ${goal.name}`}
-                    />
+            return (
+              <Card
+                key={goal.id}
+                onClick={() => (selectionMode ? toggleSelectOne(goal.id) : handleEdit(goal))}
+                className={cn(
+                  "cursor-pointer overflow-hidden transition-all duration-200 hover:border-primary/50 hover:shadow-md active:scale-[0.99]",
+                  selectionMode && isSelected && "border-primary/60 ring-1 ring-primary/30",
+                )}
+              >
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {selectionMode && (
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => toggleSelectOne(goal.id)}
+                          className="size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                          aria-label={`Seleccionar ${goal.name}`}
+                        />
+                      )}
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-md" style={{ backgroundColor: `var(${goal.color})`, color: "white" }}>
                       <Target className="size-4" />
                     </span>
@@ -418,10 +491,12 @@ export default function AhorrosPage() {
                   {progress >= 100 ? "Meta completada" : "Sigue avanzando"}
                 </div>
               </CardContent>
-            </Card>
-          )
-        })}
-      </div>
+              </Card>
+            )
+          })}
+          </div>
+        </div>
+      )}
 
       {/* Modal Editar Meta */}
       <ConfirmDialog
@@ -440,7 +515,14 @@ export default function AhorrosPage() {
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Objetivo</label>
-            <Input type="number" min="0" value={editTarget} onChange={(e) => setEditTarget(e.target.value)} />
+            <Input
+              type="text"
+              inputMode="decimal"
+              placeholder="0,00"
+              className="tabular-nums"
+              value={editTarget}
+              onChange={(e) => setEditTarget(formatLiveCurrencyInput(e.target.value))}
+            />
           </div>
           <div className="space-y-2">
             <label className="text-sm font-medium">Cuenta Corriente asociada</label>
@@ -486,11 +568,11 @@ export default function AhorrosPage() {
           <div className="space-y-2">
             <label className="text-sm font-medium">Monto a depositar</label>
             <Input
-              type="number"
-              min="0.01"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
+              className="tabular-nums"
               value={depositAmount}
-              onChange={(e) => setDepositAmount(e.target.value)}
+              onChange={(e) => setDepositAmount(formatLiveCurrencyInput(e.target.value))}
               placeholder="Ej: 500"
               autoFocus
             />
@@ -531,16 +613,15 @@ export default function AhorrosPage() {
           <div className="space-y-2">
             <label className="text-sm font-medium">Monto a retirar</label>
             <Input
-              type="number"
-              min="0.01"
-              max={withdrawGoal ? withdrawGoal.saved : undefined}
-              step="0.01"
+              type="text"
+              inputMode="decimal"
+              className="tabular-nums"
               value={withdrawAmount}
-              onChange={(e) => setWithdrawAmount(e.target.value)}
+              onChange={(e) => setWithdrawAmount(formatLiveCurrencyInput(e.target.value))}
               placeholder="Ej: 200"
               autoFocus
             />
-            {withdrawGoal && Number(withdrawAmount) > withdrawGoal.saved && (
+            {withdrawGoal && parseCurrencyInput(withdrawAmount) > withdrawGoal.saved && (
               <p className="text-xs text-destructive">El monto no puede superar lo ahorrado ({withdrawGoal.saved.toLocaleString("es-AR")} {withdrawGoal.currency})</p>
             )}
           </div>

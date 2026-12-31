@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useData } from "@/context/data-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { formatCurrency, formatDate } from "@/lib/format"
 import {
   round2,
@@ -81,7 +82,7 @@ export function ServicePayDialog({
   useEffect(() => {
     if (!open || !cycle) return
     setFormError(null)
-    setAmount(String(cycle.remainingAmount))
+    setAmount(formatLiveCurrencyInput(String(cycle.remainingAmount).replace(".", ",")))
     setDate(toArgentinaDateKey(new Date()))
     const defaultAccountId = service?.checkingAccountId ?? null
     const defaultCategoryId = service?.categoryId ?? null
@@ -89,7 +90,7 @@ export function ServicePayDialog({
     setCategoryId(defaultCategoryId != null ? String(defaultCategoryId) : "none")
     setUpdatedExpectedAmount(null)
     setCustomNewTotalEdited(false)
-    setNewTotalAmount(String(cycle.expectedAmount))
+    setNewTotalAmount(formatLiveCurrencyInput(String(cycle.expectedAmount).replace(".", ",")))
   }, [open, cycle, service?.id, service?.checkingAccountId, service?.categoryId])
 
   const effectiveExpected = useMemo(() => {
@@ -104,7 +105,7 @@ export function ServicePayDialog({
     [effectiveExpected, effectivePaid],
   )
 
-  const parsedAmount = Number(amount)
+  const parsedAmount = parseCurrencyInput(amount)
   const validPositiveAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   const exceedsRemaining =
     Boolean(cycle) &&
@@ -118,7 +119,7 @@ export function ServicePayDialog({
 
   useEffect(() => {
     if (exceedsRemaining && !customNewTotalEdited) {
-      setNewTotalAmount(String(suggestedTotal))
+      setNewTotalAmount(formatLiveCurrencyInput(String(suggestedTotal).replace(".", ",")))
     }
   }, [exceedsRemaining, suggestedTotal, customNewTotalEdited])
 
@@ -138,7 +139,7 @@ export function ServicePayDialog({
   const handleUpdateServiceAmount = async () => {
     if (!service || !cycle) return
     setFormError(null)
-    const parsedTotal = Number(newTotalAmount)
+    const parsedTotal = parseCurrencyInput(newTotalAmount)
     if (!Number.isFinite(parsedTotal) || parsedTotal <= 0) {
       setFormError("El nuevo monto del servicio debe ser mayor a 0.")
       return
@@ -283,13 +284,12 @@ export function ServicePayDialog({
                 </FieldLabel>
                 <Input
                   id="pay-amount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                  type="text"
                   inputMode="decimal"
+                  placeholder="0,00"
                   className="tabular-nums"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(formatLiveCurrencyInput(e.target.value))}
                   disabled={submitting || updatingAmount}
                   required
                 />
@@ -337,15 +337,14 @@ export function ServicePayDialog({
                     </label>
                     <Input
                       id="pay-new-total"
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                      type="text"
                       inputMode="decimal"
+                      placeholder="0,00"
                       className="bg-background tabular-nums"
                       value={newTotalAmount}
                       onChange={(e) => {
                         setCustomNewTotalEdited(true)
-                        setNewTotalAmount(e.target.value)
+                        setNewTotalAmount(formatLiveCurrencyInput(e.target.value))
                       }}
                       disabled={updatingAmount || !service}
                     />

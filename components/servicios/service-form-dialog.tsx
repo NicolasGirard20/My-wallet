@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select"
 import { useCurrency } from "@/context/currency-context"
 import { useData } from "@/context/data-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { toArgentinaDateKey, toCalendarDateKey } from "@/lib/service-schedule"
 import type { Currency, Service, ServiceFrequency } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -86,7 +87,7 @@ export function ServiceFormDialog({
     if (service) {
       setName(service.name)
       setDescription(service.description ?? "")
-      setAmount(String(service.amount))
+      setAmount(formatLiveCurrencyInput(String(service.amount).replace(".", ",")))
       setCurrency(service.currency)
       setCheckingAccountId(
         service.checkingAccountId != null ? String(service.checkingAccountId) : "none",
@@ -168,7 +169,7 @@ export function ServiceFormDialog({
       return
     }
 
-    const parsedAmount = Number(amount)
+    const parsedAmount = parseCurrencyInput(amount)
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setFormError("El monto debe ser un número mayor a 0.")
       return
@@ -259,14 +260,12 @@ export function ServiceFormDialog({
               <FieldLabel htmlFor="service-amount">Monto</FieldLabel>
               <Input
                 id="service-amount"
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
                 inputMode="decimal"
-                placeholder="0.00"
+                placeholder="0,00"
                 className="tabular-nums"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => setAmount(formatLiveCurrencyInput(e.target.value))}
                 disabled={submitting}
                 required
               />

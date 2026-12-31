@@ -18,6 +18,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useCurrency } from "@/context/currency-context"
 import { useData } from "@/context/data-context"
+import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 
 interface SavingFormDialogProps {
   open: boolean
@@ -29,7 +30,7 @@ export function SavingFormDialog({ open, onOpenChange }: SavingFormDialogProps) 
   const { currency: globalCurrency } = useCurrency()
 
   const [name, setName] = useState("")
-  const [target, setTarget] = useState("1000")
+  const [target, setTarget] = useState("1.000")
   const [saved, setSaved] = useState("0")
   const [color, setColor] = useState("--chart-1")
   const [deadline, setDeadline] = useState("")
@@ -39,7 +40,7 @@ export function SavingFormDialog({ open, onOpenChange }: SavingFormDialogProps) 
   useEffect(() => {
     if (!open) return
     setName("")
-    setTarget("1000")
+    setTarget("1.000")
     setSaved("0")
     setColor("--chart-1")
     setDeadline("")
@@ -59,13 +60,13 @@ export function SavingFormDialog({ open, onOpenChange }: SavingFormDialogProps) 
       return
     }
 
-    const parsedTarget = Number(target)
+    const parsedTarget = parseCurrencyInput(target)
     if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
       toast.error("El objetivo debe ser un número positivo")
       return
     }
 
-    const parsedSaved = Number(saved)
+    const parsedSaved = parseCurrencyInput(saved)
     if (!Number.isFinite(parsedSaved) || parsedSaved < 0) {
       toast.error("El ahorrado inicial no puede ser negativo")
       return
@@ -119,11 +120,12 @@ export function SavingFormDialog({ open, onOpenChange }: SavingFormDialogProps) 
                 <FieldLabel htmlFor="saving-target">Objetivo</FieldLabel>
                 <Input
                   id="saving-target"
-                  type="number"
-                  min="0.01"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className="tabular-nums"
                   value={target}
-                  onChange={(e) => setTarget(e.target.value)}
+                  onChange={(e) => setTarget(formatLiveCurrencyInput(e.target.value))}
                   required
                 />
               </Field>
@@ -132,11 +134,12 @@ export function SavingFormDialog({ open, onOpenChange }: SavingFormDialogProps) 
                 <FieldLabel htmlFor="saving-saved">Ahorrado inicial</FieldLabel>
                 <Input
                   id="saving-saved"
-                  type="number"
-                  min="0"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className="tabular-nums"
                   value={saved}
-                  onChange={(e) => setSaved(e.target.value)}
+                  onChange={(e) => setSaved(formatLiveCurrencyInput(e.target.value))}
                 />
               </Field>
             </div>

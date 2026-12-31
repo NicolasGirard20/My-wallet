@@ -1,11 +1,12 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import { AlertCircle, Plus, Target, CheckCircle2 } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { AlertCircle, CheckCircle2, Plus, Search, Target, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import {
   Empty,
   EmptyContent,
@@ -28,12 +29,30 @@ interface BudgetListProps {
 }
 
 export function BudgetList({ onCreateNew }: BudgetListProps) {
-  const { budgets, allTransactions, categories, updateBudget, deleteBudget, selectedAccountId } = useData()
+  const {
+    budgets,
+    allTransactions,
+    categories,
+    checkingAccounts,
+    updateBudget,
+    deleteBudget,
+    deleteBudgets,
+    selectedAccountId,
+  } = useData()
   const { convert } = useCurrency()
 
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [filter, setFilter] = useState<"all" | "alert" | "ok">("all")
+  const [searchQuery, setSearchQuery] = useState("")
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+    setSelectionMode(false)
+  }, [selectedAccountId])
 
   // Presupuestos relevantes según la cuenta seleccionada en el sidebar
   const relevantBudgets = useMemo(() => {
@@ -67,16 +86,93 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
   }, [relevantBudgets, allTransactions, convert, categories])
 
   const filteredBudgets = useMemo(() => {
-    if (filter === "all") return relevantBudgets
+    const query = searchQuery.trim().toLowerCase()
 
     return relevantBudgets.filter((b) => {
-      const consumption = calculateBudgetConsumption(b, allTransactions, convert, categories)
-      if (filter === "alert") {
-        return consumption.status === "warning" || consumption.status === "danger"
+      if (filter !== "all") {
+        const consumption = calculateBudgetConsumption(b, allTransactions, convert, categories)
+        if (filter === "alert") {
+          if (consumption.status !== "warning" && consumption.status !== "danger") return false
+        } else if (consumption.status !== "normal") {
+          return false
+        }
       }
-      return consumption.status === "normal"
+
+      if (!query) return true
+
+      if (b.name.toLowerCase().includes(query)) return true
+      if ((b.currency || "").toLowerCase().includes(query)) return true
+
+      const linkedAccount = b.checkingAccountId
+        ? checkingAccounts.find((a) => a.id === b.checkingAccountId)
+        : null
+      if (linkedAccount && linkedAccount.name.toLowerCase().includes(query)) return true
+
+      const matchesCategory = b.categoryIds.some((id) => {
+        const cat = categories.find((c) => c.id === id)
+        return cat ? cat.name.toLowerCase().includes(query) : false
+      })
+      return matchesCategory
     })
-  }, [relevantBudgets, filter, allTransactions, convert, categories])
+  }, [relevantBudgets, filter, searchQuery, allTransactions, convert, categories, checkingAccounts])
+
+  const visibleIds = useMemo(() => new Set(filteredBudgets.map((b) => b.id)), [filteredBudgets])
+  const effectiveSelectedIds = useMemo(
+    () => Array.from(selectedIds).filter((id) => visibleIds.has(id)),
+    [selectedIds, visibleIds],
+  )
+  const allSelected = filteredBudgets.length > 0 && effectiveSelectedIds.length === filteredBudgets.length
+
+  const selectionButtonLabel = !selectionMode
+    ? "Seleccionar"
+    : allSelected
+      ? "Quitar selección"
+      : "Seleccionar todos"
+
+  function handleSelectionAction() {
+    if (!selectionMode) {
+      setSelectionMode(true)
+      return
+    }
+    if (allSelected) {
+      setSelectedIds(new Set())
+      setSelectionMode(false)
+    } else {
+      setSelectedIds(new Set(filteredBudgets.map((b) => b.id)))
+    }
+  }
+
+  function handleCancelSelection() {
+    setSelectedIds(new Set())
+    setSelectionMode(false)
+  }
+
+  function toggleSelectOne(id: number) {
+    if (!selectionMode) return
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  async function handleBulkDelete() {
+    const ids = effectiveSelectedIds
+    if (ids.length === 0) return
+    try {
+      await deleteBudgets(ids)
+      setSelectedIds(new Set())
+      setSelectionMode(false)
+      toast.success(
+        ids.length === 1
+          ? "1 presupuesto eliminado"
+          : `${ids.length} presupuestos eliminados`,
+      )
+    } catch {
+      toast.error("No se pudieron eliminar los presupuestos seleccionados")
+    }
+  }
 
   async function handleSaveEdit(data: Omit<Budget, "id">) {
     if (!editingBudget) return
@@ -177,52 +273,127 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
         </Card>
       </div>
 
-      {/* Filtros */}
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Filtrar:</span>
-        <div className="flex gap-1">
-          <Button
-            size="sm"
-            variant={filter === "all" ? "default" : "outline"}
-            onClick={() => setFilter("all")}
-            className="text-xs h-8"
-          >
-            Todos ({relevantBudgets.length})
-          </Button>
-          <Button
-            size="sm"
-            variant={filter === "alert" ? "default" : "outline"}
-            onClick={() => setFilter("alert")}
-            className="text-xs h-8"
-          >
-            En Alerta / Peligro ({summary.alertCount})
-          </Button>
-          <Button
-            size="sm"
-            variant={filter === "ok" ? "default" : "outline"}
-            onClick={() => setFilter("ok")}
-            className="text-xs h-8"
-          >
-            Normales ({relevantBudgets.length - summary.alertCount})
-          </Button>
+      {/* Filtros y Búsqueda */}
+      <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Filtrar:</span>
+            <div className="flex flex-wrap gap-1">
+              <Button
+                size="sm"
+                variant={filter === "all" ? "default" : "outline"}
+                onClick={() => setFilter("all")}
+                className="text-xs h-8"
+              >
+                Todos ({relevantBudgets.length})
+              </Button>
+              <Button
+                size="sm"
+                variant={filter === "alert" ? "default" : "outline"}
+                onClick={() => setFilter("alert")}
+                className="text-xs h-8"
+              >
+                En Alerta / Peligro ({summary.alertCount})
+              </Button>
+              <Button
+                size="sm"
+                variant={filter === "ok" ? "default" : "outline"}
+                onClick={() => setFilter("ok")}
+                className="text-xs h-8"
+              >
+                Normales ({relevantBudgets.length - summary.alertCount})
+              </Button>
+            </div>
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar presupuesto..."
+              aria-label="Buscar presupuesto"
+              className="h-8 pl-8 pr-8 text-xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
         </div>
+
+        {relevantBudgets.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant={selectionMode ? "secondary" : "outline"}
+                onClick={handleSelectionAction}
+                disabled={!selectionMode && filteredBudgets.length === 0}
+                className="h-8 text-xs"
+              >
+                {selectionButtonLabel}
+              </Button>
+              {selectionMode && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleCancelSelection}
+                  className="h-8 text-xs"
+                >
+                  Cancelar
+                </Button>
+              )}
+              {selectionMode && effectiveSelectedIds.length > 0 && (
+                <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                  {effectiveSelectedIds.length}{" "}
+                  {effectiveSelectedIds.length === 1 ? "seleccionado" : "seleccionados"}
+                </span>
+              )}
+            </div>
+
+            {selectionMode && effectiveSelectedIds.length > 0 && (
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => setConfirmBulkDelete(true)}
+                className="h-8 text-xs"
+              >
+                <Trash2 className="size-3.5" data-icon="inline-start" />
+                Eliminar seleccionados ({effectiveSelectedIds.length})
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Grilla de Presupuestos */}
       {filteredBudgets.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          No hay presupuestos que coincidan con el filtro seleccionado.
+          No hay presupuestos que coincidan con el filtro o búsqueda seleccionados.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredBudgets.map((b) => (
-            <BudgetCard
-              key={b.id}
-              budget={b}
-              onEdit={(budget) => setEditingBudget(budget)}
-              onDelete={(id) => setDeletingId(id)}
-            />
-          ))}
+        <div className="max-h-[60dvh] min-h-[260px] overflow-y-auto px-1 pt-1 pb-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {filteredBudgets.map((b) => (
+              <BudgetCard
+                key={b.id}
+                budget={b}
+                selectable={selectionMode}
+                selected={selectedIds.has(b.id)}
+                onToggleSelect={toggleSelectOne}
+                onEdit={(budget) => setEditingBudget(budget)}
+                onDelete={(id) => setDeletingId(id)}
+              />
+            ))}
+          </div>
         </div>
       )}
 
@@ -247,6 +418,17 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
         confirmLabel="Eliminar"
         confirmVariant="destructive"
         onConfirm={handleConfirmDelete}
+      />
+
+      {/* Confirmar Eliminación Masiva */}
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onOpenChange={setConfirmBulkDelete}
+        title="Eliminar presupuestos seleccionados"
+        description={`¿Estás seguro de eliminar ${effectiveSelectedIds.length} ${effectiveSelectedIds.length === 1 ? "presupuesto" : "presupuestos"}? Esta acción no se puede deshacer.`}
+        confirmLabel={`Eliminar (${effectiveSelectedIds.length})`}
+        confirmVariant="destructive"
+        onConfirm={handleBulkDelete}
       />
     </div>
   )
