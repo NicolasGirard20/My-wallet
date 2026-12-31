@@ -1,11 +1,42 @@
+import type { Prisma } from "@prisma/client"
 import { prisma } from "@/app/service/db"
 import { logger } from "@/app/imports/dev"
+
+const BUDGET_CATEGORIES_INCLUDE = {
+  budgetCategories: { select: { categoryId: true } },
+} as const
+
+class BudgetValidationError extends Error {}
+
+async function validateExpenseCategories(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  categoryIds: number[],
+) {
+  if (categoryIds.length === 0) return
+
+  const validCategories = await tx.category.findMany({
+    where: {
+      id: { in: categoryIds },
+      userId,
+      kind: "expense",
+    },
+    select: { id: true },
+  })
+
+  if (validCategories.length !== categoryIds.length) {
+    throw new BudgetValidationError(
+      "Una o más categorías no existen, no te pertenecen o no son de tipo gasto",
+    )
+  }
+}
 
 export async function getBudgets(userId: number) {
   try {
     return await prisma.budget.findMany({
       where: { userId },
       orderBy: { startDate: "desc" },
+      include: BUDGET_CATEGORIES_INCLUDE,
     })
   } catch (error) {
     logger.error("getBudgets failed:", error)
@@ -18,7 +49,7 @@ export async function createBudget(data: {
   startDate: Date
   endDate: Date
   amountLimit: number
-  categoryId: number | null
+  categoryIds?: number[]
   currency?: string
   checkingAccountId?: number | null
   isRecurring?: boolean
@@ -27,22 +58,38 @@ export async function createBudget(data: {
 }) {
   try {
     const isRecurring = data.isRecurring ?? false
-    return await prisma.budget.create({
-      data: {
-        name: data.name,
-        startDate: data.startDate,
-        endDate: data.endDate,
-        amountLimit: data.amountLimit,
-        categoryId: data.categoryId,
-        currency: data.currency ?? "ARS",
-        checkingAccountId: data.checkingAccountId ?? null,
-        isRecurring,
-        recurringFrequency: isRecurring ? (data.recurringFrequency ?? null) : null,
-        userId: data.userId,
-      },
+    const uniqueCategoryIds = Array.from(new Set(data.categoryIds ?? []))
+
+    return await prisma.$transaction(async (tx) => {
+      await validateExpenseCategories(tx, data.userId, uniqueCategoryIds)
+
+      return tx.budget.create({
+        data: {
+          name: data.name,
+          startDate: data.startDate,
+          endDate: data.endDate,
+          amountLimit: data.amountLimit,
+          currency: data.currency ?? "ARS",
+          checkingAccountId: data.checkingAccountId ?? null,
+          isRecurring,
+          recurringFrequency: isRecurring ? (data.recurringFrequency ?? null) : null,
+          userId: data.userId,
+          ...(uniqueCategoryIds.length > 0
+            ? {
+                budgetCategories: {
+                  create: uniqueCategoryIds.map((categoryId) => ({ categoryId })),
+                },
+              }
+            : {}),
+        },
+        include: BUDGET_CATEGORIES_INCLUDE,
+      })
     })
   } catch (error) {
     logger.error("createBudget failed:", error)
+    if (error instanceof BudgetValidationError) {
+      throw error
+    }
     throw new Error("Error al crear el presupuesto")
   }
 }
@@ -55,7 +102,7 @@ export async function updateBudget(
     startDate: Date
     endDate: Date
     amountLimit: number
-    categoryId: number | null
+    categoryIds: number[]
     currency: string
     checkingAccountId: number | null
     isRecurring: boolean
@@ -63,17 +110,37 @@ export async function updateBudget(
   }>
 ) {
   try {
-    const existing = await prisma.budget.findFirst({ where: { id, userId } })
-    if (!existing) {
-      throw new Error("Presupuesto no encontrado")
-    }
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.budget.findFirst({ where: { id, userId } })
+      if (!existing) {
+        throw new Error("Presupuesto no encontrado")
+      }
 
-    return await prisma.budget.update({
-      where: { id },
-      data,
+      const { categoryIds, ...budgetData } = data
+
+      if (categoryIds !== undefined) {
+        const uniqueCategoryIds = Array.from(new Set(categoryIds))
+        await validateExpenseCategories(tx, userId, uniqueCategoryIds)
+
+        await tx.budgetCategory.deleteMany({ where: { budgetId: id } })
+        if (uniqueCategoryIds.length > 0) {
+          await tx.budgetCategory.createMany({
+            data: uniqueCategoryIds.map((categoryId) => ({ budgetId: id, categoryId })),
+          })
+        }
+      }
+
+      return tx.budget.update({
+        where: { id },
+        data: budgetData,
+        include: BUDGET_CATEGORIES_INCLUDE,
+      })
     })
   } catch (error) {
     logger.error("updateBudget failed:", error)
+    if (error instanceof BudgetValidationError) {
+      throw error
+    }
     throw new Error("Error al actualizar el presupuesto")
   }
 }

@@ -13,13 +13,27 @@ function isBudgetFrequency(value: unknown): value is BudgetFrequency {
   return value === "daily" || value === "weekly" || value === "monthly" || value === "yearly"
 }
 
+function validateCategoryIds(value: unknown): number[] {
+  if (!Array.isArray(value)) {
+    throw new Error("Categorías inválidas")
+  }
+  const uniqueIds = new Set<number>()
+  for (const id of value) {
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
+      throw new Error("ID de categoría inválido")
+    }
+    uniqueIds.add(id)
+  }
+  return Array.from(uniqueIds)
+}
+
 function mapBudget(b: {
   id: number
   name: string
   startDate: Date
   endDate: Date
   amountLimit: number
-  categoryId: number | null
+  budgetCategories?: Array<{ categoryId: number }>
   currency?: string
   checkingAccountId?: number | null
   isRecurring?: boolean
@@ -31,7 +45,7 @@ function mapBudget(b: {
     startDate: b.startDate.toISOString(),
     endDate: b.endDate.toISOString(),
     amountLimit: b.amountLimit,
-    categoryId: b.categoryId,
+    categoryIds: b.budgetCategories ? b.budgetCategories.map((bc) => bc.categoryId) : [],
     currency: (b.currency as Currency) ?? "ARS",
     checkingAccountId: b.checkingAccountId ?? null,
     isRecurring: b.isRecurring ?? false,
@@ -92,12 +106,15 @@ export async function createBudgetAction(data: Omit<Budget, "id">): Promise<Budg
       recurringFrequency = data.recurringFrequency
     }
 
+    const categoryIds =
+      data.categoryIds === undefined ? [] : validateCategoryIds(data.categoryIds)
+
     const created = await service.createBudget({
       name: data.name.trim(),
       startDate,
       endDate,
       amountLimit: data.amountLimit,
-      categoryId: data.categoryId ?? null,
+      categoryIds,
       currency,
       checkingAccountId,
       isRecurring,
@@ -129,7 +146,7 @@ export async function updateBudgetAction(
       startDate: Date
       endDate: Date
       amountLimit: number
-      categoryId: number | null
+      categoryIds: number[]
       currency: string
       checkingAccountId: number | null
       isRecurring: boolean
@@ -148,8 +165,8 @@ export async function updateBudgetAction(
       payload.amountLimit = data.amountLimit
     }
 
-    if (data.categoryId !== undefined) {
-      payload.categoryId = data.categoryId
+    if (data.categoryIds !== undefined) {
+      payload.categoryIds = validateCategoryIds(data.categoryIds)
     }
 
     if (data.currency !== undefined) {
@@ -174,6 +191,22 @@ export async function updateBudgetAction(
       const e = new Date(data.endDate)
       if (Number.isNaN(e.getTime())) throw new Error("Fecha de fin inválida")
       payload.endDate = e
+    }
+
+    if (payload.startDate !== undefined || payload.endDate !== undefined) {
+      let effectiveStart = payload.startDate
+      let effectiveEnd = payload.endDate
+      if (effectiveStart === undefined || effectiveEnd === undefined) {
+        const existing = (await service.getBudgets(session.userId)).find((b) => b.id === id)
+        if (!existing) {
+          throw new Error("Presupuesto no encontrado")
+        }
+        effectiveStart = effectiveStart ?? existing.startDate
+        effectiveEnd = effectiveEnd ?? existing.endDate
+      }
+      if (effectiveStart > effectiveEnd) {
+        throw new Error("La fecha de inicio no puede ser posterior a la fecha de fin")
+      }
     }
 
     if (data.isRecurring !== undefined) {

@@ -261,7 +261,7 @@ export function calculateBudgetConsumption(
     if (t.kind !== "expense") continue
     if (isSavingsOrInvestmentTransaction(t, categories)) continue
 
-    if (budget.categoryId !== null && budget.categoryId !== undefined && t.categoryId !== budget.categoryId) {
+    if (budget.categoryIds.length > 0 && !budget.categoryIds.includes(t.categoryId)) {
       continue
     }
 

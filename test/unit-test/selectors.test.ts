@@ -152,7 +152,7 @@ describe("getEffectiveBudgetPeriod & calculateBudgetConsumption", () => {
     startDate: "2026-01-01T00:00:00.000Z",
     endDate: "2026-01-31T23:59:59.999Z",
     amountLimit: 3000,
-    categoryId: 1,
+    categoryIds: [1],
     currency: "ARS",
     isRecurring: true,
     recurringFrequency: "monthly",
@@ -236,6 +236,122 @@ describe("getEffectiveBudgetPeriod & calculateBudgetConsumption", () => {
     const result = calculateBudgetConsumption(baseBudget, txs, identityConvert, CATEGORIES)
     expect(result.spent).toBe(1500)
     expect(result.percentage).toBe(50)
+    expect(result.status).toBe("normal")
+  })
+
+  it("suma gastos con OR cuando categoryIds tiene múltiples categorías", () => {
+    const categoriesWithExtra: Category[] = [
+      ...CATEGORIES,
+      { id: 5, name: "Transporte", kind: "expense", color: "--chart-5" },
+      { id: 6, name: "Ocio", kind: "expense", color: "--chart-6" },
+    ]
+    const multiBudget: Budget = {
+      ...baseBudget,
+      amountLimit: 4000,
+      isRecurring: false,
+      recurringFrequency: null,
+      categoryIds: [1, 5],
+    }
+    const txs: Transaction[] = [
+      {
+        id: 1,
+        kind: "expense",
+        amount: 1200,
+        description: "Supermercado",
+        categoryId: 1,
+        currency: "ARS",
+        date: "2026-01-10T12:00:00.000Z",
+      },
+      {
+        id: 2,
+        kind: "expense",
+        amount: 800,
+        description: "Subte",
+        categoryId: 5,
+        currency: "ARS",
+        date: "2026-01-12T12:00:00.000Z",
+      },
+      {
+        id: 3,
+        kind: "expense",
+        amount: 500,
+        description: "Cine",
+        categoryId: 6,
+        currency: "ARS",
+        date: "2026-01-15T12:00:00.000Z",
+      },
+      {
+        id: 4,
+        kind: "income",
+        amount: 9000,
+        description: "Sueldo",
+        categoryId: 2,
+        currency: "ARS",
+        date: "2026-01-05T12:00:00.000Z",
+      },
+    ]
+
+    const result = calculateBudgetConsumption(multiBudget, txs, identityConvert, categoriesWithExtra)
+    expect(result.spent).toBe(2000)
+    expect(result.percentage).toBe(50)
+    expect(result.status).toBe("normal")
+  })
+
+  it("trata categoryIds vacío como presupuesto global (todas las categorías de gasto)", () => {
+    const categoriesWithExtra: Category[] = [
+      ...CATEGORIES,
+      { id: 5, name: "Transporte", kind: "expense", color: "--chart-5" },
+    ]
+    const globalBudget: Budget = {
+      ...baseBudget,
+      amountLimit: 5000,
+      isRecurring: false,
+      recurringFrequency: null,
+      categoryIds: [],
+    }
+    const txs: Transaction[] = [
+      {
+        id: 1,
+        kind: "expense",
+        amount: 1200,
+        description: "Supermercado",
+        categoryId: 1,
+        currency: "ARS",
+        date: "2026-01-10T12:00:00.000Z",
+      },
+      {
+        id: 2,
+        kind: "expense",
+        amount: 800,
+        description: "Subte",
+        categoryId: 5,
+        currency: "ARS",
+        date: "2026-01-12T12:00:00.000Z",
+      },
+      {
+        id: 3,
+        kind: "expense",
+        amount: 3000,
+        description: "Aporte a meta",
+        categoryId: 3,
+        currency: "ARS",
+        date: "2026-01-14T12:00:00.000Z",
+        savingGoalId: 1,
+      },
+      {
+        id: 4,
+        kind: "income",
+        amount: 10000,
+        description: "Sueldo",
+        categoryId: 2,
+        currency: "ARS",
+        date: "2026-01-05T12:00:00.000Z",
+      },
+    ]
+
+    const result = calculateBudgetConsumption(globalBudget, txs, identityConvert, categoriesWithExtra)
+    expect(result.spent).toBe(2000)
+    expect(result.percentage).toBe(40)
     expect(result.status).toBe("normal")
   })
 })

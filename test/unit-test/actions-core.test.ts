@@ -161,7 +161,7 @@ describe("Server Actions — validaciones de negocio y autorización", () => {
           startDate: "2026-06-10",
           endDate: "2026-06-01",
           amountLimit: 50000,
-          categoryId: 1,
+          categoryIds: [1],
           currency: "ARS",
           checkingAccountId: null,
           isRecurring: false,
@@ -175,7 +175,7 @@ describe("Server Actions — validaciones de negocio y autorización", () => {
           startDate: "2026-06-01",
           endDate: "2026-06-30",
           amountLimit: 50000,
-          categoryId: 1,
+          categoryIds: [1],
           currency: "ARS",
           checkingAccountId: null,
           isRecurring: true,
@@ -184,9 +184,111 @@ describe("Server Actions — validaciones de negocio y autorización", () => {
       ).rejects.toThrow("Frecuencia de repetición inválida")
     })
 
-    it("updateBudgetAction valida id y nombre vacío", async () => {
+    it("rechaza categoryIds inválidos en create y update", async () => {
+      await expect(
+        createBudgetAction({
+          name: "Comida",
+          startDate: "2026-06-01",
+          endDate: "2026-06-30",
+          amountLimit: 50000,
+          categoryIds: [0],
+          currency: "ARS",
+          checkingAccountId: null,
+          isRecurring: false,
+          recurringFrequency: null,
+        }),
+      ).rejects.toThrow("ID de categoría inválido")
+
+      await expect(
+        updateBudgetAction(1, { categoryIds: [-2] }),
+      ).rejects.toThrow("ID de categoría inválido")
+
+      await expect(
+        updateBudgetAction(1, { categoryIds: [1.5] }),
+      ).rejects.toThrow("ID de categoría inválido")
+
+      await expect(
+        updateBudgetAction(1, { categoryIds: "1" as unknown as number[] }),
+      ).rejects.toThrow("Categorías inválidas")
+    })
+
+    it("mapea budgetCategories a categoryIds al crear y actualizar", async () => {
+      const startDate = new Date("2026-06-01T00:00:00.000Z")
+      const endDate = new Date("2026-06-30T00:00:00.000Z")
+      mockBudgetService.createBudget.mockResolvedValue({
+        id: 7,
+        name: "Hogar",
+        startDate,
+        endDate,
+        amountLimit: 50000,
+        currency: "ARS",
+        checkingAccountId: null,
+        isRecurring: false,
+        recurringFrequency: null,
+        budgetCategories: [{ categoryId: 1 }, { categoryId: 3 }],
+      })
+
+      const created = await createBudgetAction({
+        name: "Hogar",
+        startDate: "2026-06-01",
+        endDate: "2026-06-30",
+        amountLimit: 50000,
+        categoryIds: [1, 3, 1],
+        currency: "ARS",
+        checkingAccountId: null,
+        isRecurring: false,
+        recurringFrequency: null,
+      })
+
+      expect(mockBudgetService.createBudget).toHaveBeenCalledWith(
+        expect.objectContaining({ categoryIds: [1, 3] }),
+      )
+      expect(created.categoryIds).toEqual([1, 3])
+
+      mockBudgetService.updateBudget.mockResolvedValue({
+        id: 7,
+        name: "Hogar",
+        startDate,
+        endDate,
+        amountLimit: 50000,
+        currency: "ARS",
+        checkingAccountId: null,
+        isRecurring: false,
+        recurringFrequency: null,
+        budgetCategories: [],
+      })
+
+      const updated = await updateBudgetAction(7, { categoryIds: [] })
+      expect(mockBudgetService.updateBudget).toHaveBeenCalledWith(7, 10, { categoryIds: [] })
+      expect(updated.categoryIds).toEqual([])
+    })
+
+    it("updateBudgetAction valida id, nombre vacío y rango startDate <= endDate", async () => {
       await expect(updateBudgetAction(0, { name: "Nuevo" })).rejects.toThrow("ID inválido")
       await expect(updateBudgetAction(1, { name: "   " })).rejects.toThrow("El nombre no puede estar vacío")
+
+      await expect(
+        updateBudgetAction(1, { startDate: "2026-06-20", endDate: "2026-06-10" }),
+      ).rejects.toThrow("La fecha de inicio no puede ser posterior a la fecha de fin")
+
+      mockBudgetService.getBudgets.mockResolvedValue([
+        {
+          id: 1,
+          name: "Comida",
+          startDate: new Date("2026-06-01T00:00:00.000Z"),
+          endDate: new Date("2026-06-30T00:00:00.000Z"),
+          amountLimit: 1000,
+          currency: "ARS",
+          budgetCategories: [{ categoryId: 1 }],
+        },
+      ])
+
+      await expect(updateBudgetAction(1, { startDate: "2026-07-05" })).rejects.toThrow(
+        "La fecha de inicio no puede ser posterior a la fecha de fin",
+      )
+      await expect(updateBudgetAction(1, { endDate: "2026-05-15" })).rejects.toThrow(
+        "La fecha de inicio no puede ser posterior a la fecha de fin",
+      )
     })
   })
 
