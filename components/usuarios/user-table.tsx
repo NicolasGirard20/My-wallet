@@ -135,9 +135,9 @@ export function UserTable({ users, userSizes, onEdit, onDelete }: UserTableProps
             : ""
         }
         confirmLabel="Eliminar"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (pendingDelete) {
-            onDelete(pendingDelete.id)
+            await onDelete(pendingDelete.id)
             setPendingDelete(null)
           }
         }}

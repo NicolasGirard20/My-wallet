@@ -560,9 +560,9 @@ export default function ServiciosPage() {
             : undefined
         }
         confirmLabel="Eliminar"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (deletingService) {
-            void handleDelete(deletingService)
+            await handleDelete(deletingService)
           }
         }}
       />

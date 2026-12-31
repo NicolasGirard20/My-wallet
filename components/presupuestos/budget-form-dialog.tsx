@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { LoadingDots } from "@/components/shared/loading-dots"
 import { Input } from "@/components/ui/input"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { useData } from "@/context/data-context"
@@ -365,11 +366,17 @@ export function BudgetFormDialog({
           </FieldGroup>
 
           <DialogFooter className="pt-2">
-            <DialogClose render={<Button type="button" variant="outline" />}>
+            <DialogClose render={<Button type="button" variant="outline" disabled={submitting} />}>
               Cancelar
             </DialogClose>
             <Button type="submit" disabled={submitting}>
-              {submitting ? "Guardando..." : budget ? "Guardar cambios" : "Crear presupuesto"}
+              {submitting ? (
+                <LoadingDots label="Guardando" />
+              ) : budget ? (
+                "Guardar cambios"
+              ) : (
+                "Crear presupuesto"
+              )}
             </Button>
           </DialogFooter>
         </form>

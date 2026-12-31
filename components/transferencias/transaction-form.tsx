@@ -8,7 +8,7 @@ import { useData } from "@/context/data-context"
 import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { CURRENCY_META, formatCurrency, validateDate } from "@/lib/format"
 import type { Currency, Transaction, TransactionKind } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { afterNextPaint, cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ConfirmDialog } from "@/components/shared/confirm-dialog"
+import { LoadingDots } from "@/components/shared/loading-dots"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import {
   Select,
@@ -74,6 +75,7 @@ export function TransactionForm({
   const [accountId, setAccountId] = useState<number | null>(null)
   const [txCurrency, setTxCurrency] = useState<Currency>("ARS")
   const [date, setDate] = useState(todayInput())
+  const [submitting, setSubmitting] = useState(false)
   const [pendingPayload, setPendingPayload] = useState<{
     kind: TransactionKind
     amount: number
@@ -127,8 +129,9 @@ export function TransactionForm({
     }
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (submitting) return
     const parsed = parseCurrencyInput(amount)
     if (!Number.isFinite(parsed) || parsed <= 0) {
       setAmountError("Ingresá un monto válido mayor a cero")
@@ -160,14 +163,24 @@ export function TransactionForm({
       return
     }
 
-    if (editing) {
-      updateTransaction(editing.id, payload)
-      toast.success(`${activeKind === "income" ? "Ingreso" : "Gasto"} actualizado`)
-    } else {
-      addTransaction(payload)
-      toast.success(`${activeKind === "income" ? "Ingreso" : "Gasto"} agregado`)
+    setSubmitting(true)
+    try {
+      if (editing) {
+        await updateTransaction(editing.id, payload)
+        onOpenChange(false)
+        const label = `${activeKind === "income" ? "Ingreso" : "Gasto"} actualizado`
+        afterNextPaint(() => toast.success(label))
+      } else {
+        await addTransaction(payload)
+        onOpenChange(false)
+        const label = `${activeKind === "income" ? "Ingreso" : "Gasto"} agregado`
+        afterNextPaint(() => toast.success(label))
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo guardar el movimiento")
+    } finally {
+      setSubmitting(false)
     }
-    onOpenChange(false)
   }
 
   const confirmDescription = useMemo(() => {
@@ -362,9 +375,15 @@ export function TransactionForm({
         </form>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>Cancelar</DialogClose>
-          <Button type="submit" form="transaction-form">
-            {editing ? "Guardar cambios" : `Agregar ${noun}`}
+          <DialogClose render={<Button variant="outline" disabled={submitting} />}>Cancelar</DialogClose>
+          <Button type="submit" form="transaction-form" disabled={submitting}>
+            {submitting ? (
+              <LoadingDots label="Guardando" />
+            ) : editing ? (
+              "Guardar cambios"
+            ) : (
+              `Agregar ${noun}`
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -376,12 +395,13 @@ export function TransactionForm({
         description={confirmDescription}
         confirmLabel="Confirmar"
         confirmVariant="default"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (editing && pendingPayload) {
-            updateTransaction(editing.id, pendingPayload)
-            toast.success(`${activeKind === "income" ? "Ingreso" : "Gasto"} actualizado`)
+            await updateTransaction(editing.id, pendingPayload)
             setPendingPayload(null)
             onOpenChange(false)
+            const label = `${activeKind === "income" ? "Ingreso" : "Gasto"} actualizado`
+            afterNextPaint(() => toast.success(label))
           }
         }}
       />

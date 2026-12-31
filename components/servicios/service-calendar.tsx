@@ -600,9 +600,9 @@ export function ServiceCalendar({
             : undefined
         }
         confirmLabel="Eliminar"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (confirmDeleteService && onDelete) {
-            void onDelete(confirmDeleteService)
+            await onDelete(confirmDeleteService)
           }
         }}
       />

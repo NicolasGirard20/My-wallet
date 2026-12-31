@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { UserTable } from "@/components/usuarios/user-table"
 import { UserForm } from "@/components/usuarios/user-form"
 import { getUsersAction, deleteUserAction, getUserDataSizeAction } from "@/app/actions/users"
+import { afterNextPaint } from "@/lib/utils"
 import type { User } from "@/lib/types"
 
 export default function UsuariosPage() {
@@ -54,10 +55,10 @@ export default function UsuariosPage() {
     const result = await deleteUserAction(id)
     if (!result.ok) {
       toast.error(result.error ?? "No se pudo eliminar el usuario")
-      return
+      throw new Error(result.error ?? "No se pudo eliminar el usuario")
     }
-    toast.success("Usuario eliminado correctamente")
-    loadUsers()
+    await loadUsers()
+    afterNextPaint(() => toast.success("Usuario eliminado correctamente"))
   }
 
   function openCreateForm() {

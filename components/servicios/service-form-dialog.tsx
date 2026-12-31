@@ -27,7 +27,8 @@ import { useData } from "@/context/data-context"
 import { formatLiveCurrencyInput, parseCurrencyInput } from "@/lib/currency-input"
 import { toArgentinaDateKey, toCalendarDateKey } from "@/lib/service-schedule"
 import type { Currency, Service, ServiceFrequency } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { afterNextPaint, cn } from "@/lib/utils"
+import { LoadingDots } from "@/components/shared/loading-dots"
 
 export interface ServiceFormDialogProps {
   open: boolean
@@ -197,16 +198,20 @@ export function ServiceFormDialog({
     try {
       if (service) {
         await updateService(service.id, payload)
-        toast.success("Servicio actualizado")
+        onSaved?.()
+        onOpenChange(false)
+        afterNextPaint(() => toast.success("Servicio actualizado"))
       } else {
         const res = await addService(payload)
-        toast.success("Servicio creado")
-        if (res.reminderWarning) {
-          toast.warning(res.reminderWarning)
-        }
+        onSaved?.()
+        onOpenChange(false)
+        afterNextPaint(() => {
+          toast.success("Servicio creado")
+          if (res.reminderWarning) {
+            toast.warning(res.reminderWarning)
+          }
+        })
       }
-      onSaved?.()
-      onOpenChange(false)
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "No se pudo guardar el servicio."
@@ -454,11 +459,13 @@ export function ServiceFormDialog({
               Cancelar
             </DialogClose>
             <Button type="submit" disabled={submitting}>
-              {submitting
-                ? "Guardando..."
-                : isEditing
-                  ? "Guardar cambios"
-                  : "Crear servicio"}
+              {submitting ? (
+                <LoadingDots label="Guardando" />
+              ) : isEditing ? (
+                "Guardar cambios"
+              ) : (
+                "Crear servicio"
+              )}
             </Button>
           </DialogFooter>
         </form>

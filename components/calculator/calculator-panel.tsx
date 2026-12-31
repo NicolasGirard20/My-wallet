@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useMemo, useState } from "react"
-import { Check, ChevronDown, Copy, Delete } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { Check, ChevronDown, ClipboardPaste, Copy, Delete } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,7 @@ import { CURRENCY_META, formatCurrency } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 import type { CalculatorActions, HistoryEntry } from "./use-calculator"
-import { formatCalcValue } from "./use-calculator"
+import { formatCalcValue, parseClipboardNumber } from "./use-calculator"
 
 interface CalculatorPanelProps {
   calc: CalculatorActions
@@ -96,6 +96,51 @@ export function CalculatorPanel({ calc }: CalculatorPanelProps) {
 
   const handleCopy = useCallback(() => calcCopy(calc.rawValue), [calc.rawValue])
 
+  const applyPastedText = useCallback(
+    (text: string) => {
+      const parsed = parseClipboardNumber(text)
+      if (parsed === null) {
+        toast.error("El portapapeles no contiene un número válido")
+        return
+      }
+      calc.applyValue(parsed)
+      toast.success("Número pegado")
+    },
+    [calc],
+  )
+
+  const handlePasteClick = useCallback(() => {
+    if (!navigator.clipboard?.readText) {
+      toast.error("No se pudo acceder al portapapeles")
+      return
+    }
+    navigator.clipboard.readText().then(
+      (text) => applyPastedText(text),
+      () => toast.error("No se pudo acceder al portapapeles"),
+    )
+  }, [applyPastedText])
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      const text = e.clipboardData?.getData("text")
+      if (!text) return
+      e.preventDefault()
+      applyPastedText(text)
+    }
+
+    window.addEventListener("paste", onPaste)
+    return () => window.removeEventListener("paste", onPaste)
+  }, [applyPastedText])
+
   const handleConversionClick = useCallback(() => {
     if (convertedValue !== null && Number.isFinite(convertedValue)) {
       calc.applyValue(String(convertedValue))
@@ -124,14 +169,26 @@ export function CalculatorPanel({ calc }: CalculatorPanelProps) {
             {calc.formattedDisplay}
           </span>
 
-          <button
-            type="button"
-            onClick={handleCopy}
-            aria-label="Copiar resultado"
-            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Copy className="size-3.5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={handlePasteClick}
+              title="Pegar número (Ctrl+V)"
+              aria-label="Pegar número del portapapeles"
+              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ClipboardPaste className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Copiar resultado"
+              aria-label="Copiar resultado"
+              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Copy className="size-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Conversion chip */}

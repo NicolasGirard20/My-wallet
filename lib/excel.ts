@@ -41,7 +41,7 @@ export function exportTransactionsToExcel(
       Fecha: tx.date.slice(0, 10),
       Descripción: tx.description,
       Categoría: catMap.get(tx.categoryId)?.name ?? "—",
-      Cuenta: tx.checkingAccountId ? accountMap.get(tx.checkingAccountId) ?? "—" : "—",
+      Cuenta: tx.checkingAccountId != null ? accountMap.get(tx.checkingAccountId) ?? "—" : "—",
       [montoKey]: Number(tx.amount.toFixed(2)),
     }))
 
@@ -92,6 +92,7 @@ export interface ExcelRow {
   Fecha?: string
   Descripción?: string
   Categoría?: string
+  Cuenta?: string
   [monto: string]: string | number | undefined
 }
 
@@ -108,6 +109,8 @@ export interface ValidatedImportRow {
   description: string
   categoryName: string
   categoryId: number
+  accountName?: string
+  checkingAccountId?: number
   amount: number
   date: string
 }
@@ -136,17 +139,23 @@ export async function parseExcelFile(file: File): Promise<ExcelRow[]> {
   return XLSX.utils.sheet_to_json<ExcelRow>(sheet, { defval: "" })
 }
 
-/** Validates parsed rows against existing categories, returns valid rows + errors + new categories needed */
+/** Validates parsed rows against existing categories and checking accounts, returns valid rows + errors + new categories needed */
 export function validateExcelRows(
   rows: ExcelRow[],
   categories: Category[],
   currency: Currency,
+  checkingAccounts: CheckingAccount[] = [],
 ): ParsedExcelResult {
   const montoKey = montoHeader(currency)
 
   const catLookup = new Map<string, Category>()
   for (const c of categories) {
     catLookup.set(`${c.kind}:${c.name.toLowerCase()}`, c)
+  }
+
+  const accountLookup = new Map<string, CheckingAccount>()
+  for (const acc of checkingAccounts) {
+    accountLookup.set(acc.name.trim().toLowerCase(), acc)
   }
 
   let colorIdx = 0
@@ -196,9 +205,13 @@ export function validateExcelRows(
     const fecha = String(row.Fecha ?? "").trim()
     const desc = String(row.Descripción ?? "").trim()
     const catName = String(row.Categoría ?? "").trim()
+    const accountRaw = String(
+      row.Cuenta ?? row["Cuenta corriente"] ?? row["Cuenta Corriente"] ?? "",
+    ).trim()
+    const isEmptyAccount = !accountRaw || accountRaw === "—" || accountRaw === "-"
     const montoRaw = row[montoAlias ?? montoKey]
 
-    if (!tipo && !fecha && !desc && !catName && !montoRaw) return // fully empty
+    if (!tipo && !fecha && !desc && !catName && !montoRaw && isEmptyAccount) return // fully empty
 
     // Validate Tipo
     const kind: TransactionKind | null =
@@ -247,6 +260,24 @@ export function validateExcelRows(
       }
     }
 
+    // Validate Cuenta (optional; if provided, must match an existing checking account)
+    let checkingAccountId: number | undefined
+    let accountName: string | undefined
+
+    if (!isEmptyAccount) {
+      const matchedAccount = accountLookup.get(accountRaw.toLowerCase())
+      if (!matchedAccount) {
+        errors.push({
+          rowIndex,
+          reason: `Cuenta corriente inexistente: "${accountRaw}". Verificá el nombre o creá la cuenta antes de importar.`,
+          raw: row,
+        })
+        return
+      }
+      checkingAccountId = matchedAccount.id
+      accountName = matchedAccount.name
+    }
+
     // Validate Categoría — find or mark for creation
     let categoryId: number
     const lookupKey = `${kind}:${catName.toLowerCase()}`
@@ -277,6 +308,8 @@ export function validateExcelRows(
       description: desc || (kind === "income" ? "Ingreso" : "Gasto"),
       categoryName: catName,
       categoryId,
+      accountName,
+      checkingAccountId,
       amount,
       date,
     })

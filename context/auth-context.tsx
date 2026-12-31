@@ -24,11 +24,30 @@ interface AuthContextValue {
 }
 
 const SERVICE_PROMPT_STORAGE_KEY = "mywallet_service_prompt_shown"
+const WELCOME_STORAGE_KEY = "mywallet_pending_welcome"
 
 function clearServicePromptFlag() {
   if (typeof window === "undefined") return
   try {
     window.sessionStorage.removeItem(SERVICE_PROMPT_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function setPendingWelcomeFlag() {
+  if (typeof window === "undefined") return
+  try {
+    window.sessionStorage.setItem(WELCOME_STORAGE_KEY, "1")
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearPendingWelcomeFlag() {
+  if (typeof window === "undefined") return
+  try {
+    window.sessionStorage.removeItem(WELCOME_STORAGE_KEY)
   } catch {
     // ignore storage errors
   }
@@ -42,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!sessionStorage.getItem("mywallet_active_session")) {
+      clearPendingWelcomeFlag()
       logoutAction().then(() => {
         setUser(null)
         setHydrated(true)
@@ -59,6 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (result.ok && result.user) {
       sessionStorage.setItem("mywallet_active_session", "1")
       clearServicePromptFlag()
+      setPendingWelcomeFlag()
       setUser(result.user)
       return { ok: true as const }
     }
@@ -68,6 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     sessionStorage.removeItem("mywallet_active_session")
     clearServicePromptFlag()
+    clearPendingWelcomeFlag()
     await logoutAction()
     setUser(null)
   }, [])
@@ -78,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Force logout after a successful password change
       sessionStorage.removeItem("mywallet_active_session")
       clearServicePromptFlag()
+      clearPendingWelcomeFlag()
       await logoutAction()
       setUser(null)
       return { ok: true as const }

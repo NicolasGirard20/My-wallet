@@ -82,6 +82,7 @@ import { computeCheckingAccountBalances } from "@/lib/selectors"
 
 interface DataContextValue {
   loading: boolean
+  dataLoaded: boolean
   transactions: Transaction[]
   allTransactions: Transaction[]
   categories: Category[]
@@ -197,6 +198,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [dueServiceCycles, setDueServiceCycles] = useState<ServiceCycle[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<number | "all">("all")
   const [loading, setLoading] = useState(false)
+  const [dataLoaded, setDataLoaded] = useState(false)
   const loadedRef = useRef(false)
   const previousUsername = useRef<string | null>(null)
 
@@ -260,6 +262,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       logger.error("loadAllData failed:", error)
     } finally {
       setLoading(false)
+      setDataLoaded(true)
     }
   }, [])
 
@@ -277,12 +280,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setServices([])
       setDueServiceCycles([])
       loadedRef.current = false
+      setDataLoaded(false)
       return
     }
 
     if (username && username !== previousUsername.current) {
       previousUsername.current = username
       loadedRef.current = false
+      setDataLoaded(false)
     }
 
     if (!loadedRef.current) {
@@ -775,6 +780,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<DataContextValue>(
     () => ({
       loading,
+      dataLoaded,
       transactions: visibleTransactions,
       allTransactions: transactions,
       categories,
@@ -832,6 +838,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       loading,
+      dataLoaded,
       visibleTransactions,
       transactions,
       categories,

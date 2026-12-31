@@ -27,6 +27,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ColorPicker, CHART_COLORS } from "@/components/shared/color-picker"
 import { ConfirmDialog } from "@/components/shared/confirm-dialog"
+import { LoadingDots } from "@/components/shared/loading-dots"
+import { afterNextPaint } from "@/lib/utils"
 import { AmountDisplay } from "@/components/shared/amount-display"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
@@ -79,6 +81,8 @@ export function CheckingAccountManager({
   const [transferNote, setTransferNote] = useState("")
 
   const [toDelete, setToDelete] = useState<CheckingAccount | null>(null)
+  const [savingAccount, setSavingAccount] = useState(false)
+  const [transferring, setTransferring] = useState(false)
 
   function resetForm() {
     setName("")
@@ -120,6 +124,7 @@ export function CheckingAccountManager({
 
     const initBal = Number(initialBalance) || 0
 
+    setSavingAccount(true)
     try {
       if (editingId !== null) {
         await updateCheckingAccount(editingId, {
@@ -132,7 +137,8 @@ export function CheckingAccountManager({
           color,
           isDefault,
         })
-        toast.success("Cuenta actualizada correctamente")
+        resetForm()
+        afterNextPaint(() => toast.success("Cuenta actualizada correctamente"))
       } else {
         await addCheckingAccount({
           name: name.trim(),
@@ -144,11 +150,13 @@ export function CheckingAccountManager({
           color,
           isDefault: checkingAccounts.length === 0 ? true : isDefault,
         })
-        toast.success("Cuenta creada correctamente")
+        resetForm()
+        afterNextPaint(() => toast.success("Cuenta creada correctamente"))
       }
-      resetForm()
     } catch {
       toast.error("Ocurrió un error al guardar la cuenta")
+    } finally {
+      setSavingAccount(false)
     }
   }
 
@@ -197,6 +205,7 @@ export function CheckingAccountManager({
       tAmount = sAmount
     }
 
+    setTransferring(true)
     try {
       await createTransfer({
         sourceAccountId,
@@ -206,13 +215,15 @@ export function CheckingAccountManager({
         exchangeRate: exchangeRateApplied,
         description: transferNote.trim() || undefined,
       })
-      toast.success("Transferencia realizada con éxito")
       setTransferAmount("")
       setTargetAmount("")
       setTransferNote("")
       setActiveTab("accounts")
+      afterNextPaint(() => toast.success("Transferencia realizada con éxito"))
     } catch {
       toast.error("No se pudo realizar la transferencia")
+    } finally {
+      setTransferring(false)
     }
   }
 
@@ -439,12 +450,18 @@ export function CheckingAccountManager({
                   </div>
 
                   <div className="sticky bottom-0 bg-popover flex flex-col-reverse sm:flex-row justify-end gap-2 pt-3 pb-1 border-t mt-4">
-                    <Button variant="outline" type="button" onClick={resetForm} className="w-full sm:w-auto">
+                    <Button variant="outline" type="button" onClick={resetForm} disabled={savingAccount} className="w-full sm:w-auto">
                       Cancelar
                     </Button>
-                    <Button type="submit" className="w-full sm:w-auto">
+                    <Button type="submit" disabled={savingAccount} className="w-full sm:w-auto">
                       <Check className="size-4" data-icon="inline-start" />
-                      {editingId !== null ? "Guardar cambios" : "Crear cuenta"}
+                      {savingAccount ? (
+                        <LoadingDots label="Guardando" />
+                      ) : editingId !== null ? (
+                        "Guardar cambios"
+                      ) : (
+                        "Crear cuenta"
+                      )}
                     </Button>
                   </div>
                 </form>
@@ -546,9 +563,9 @@ export function CheckingAccountManager({
                 </div>
 
                 <div className="sticky bottom-0 bg-popover flex justify-end gap-2 pt-3 pb-1 border-t mt-4">
-                  <Button type="submit" className="w-full sm:w-auto">
+                  <Button type="submit" disabled={transferring} className="w-full sm:w-auto">
                     <ArrowLeftRight className="size-4" data-icon="inline-start" />
-                    Ejecutar Transferencia
+                    {transferring ? <LoadingDots label="Transfiriendo" /> : "Ejecutar Transferencia"}
                   </Button>
                 </div>
               </form>

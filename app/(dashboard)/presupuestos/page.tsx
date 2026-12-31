@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Plus } from "lucide-react"
+import { afterNextPaint } from "@/lib/utils"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/components/layout/page-header"
@@ -18,7 +19,7 @@ export default function PresupuestosPage() {
   async function handleCreate(data: Omit<Budget, "id">) {
     try {
       await addBudget(data)
-      toast.success("Presupuesto creado exitosamente")
+      afterNextPaint(() => toast.success("Presupuesto creado exitosamente"))
       setCreateOpen(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Error al crear presupuesto")

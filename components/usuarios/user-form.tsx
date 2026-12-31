@@ -5,6 +5,8 @@ import { toast } from "sonner"
 import { Settings } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { LoadingDots } from "@/components/shared/loading-dots"
+import { afterNextPaint } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -23,7 +25,7 @@ interface UserFormProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   user?: User | null
-  onSuccess: () => void
+  onSuccess: () => void | Promise<unknown>
 }
 
 export function UserForm({ open, onOpenChange, user, onSuccess }: UserFormProps) {
@@ -83,12 +85,16 @@ export function UserForm({ open, onOpenChange, user, onSuccess }: UserFormProps)
         email: email.trim(),
         ...(password ? { password } : {}),
       })
-      setSubmitting(false)
       if (!result.ok) {
+        setSubmitting(false)
         toast.error(result.error ?? "No se pudo actualizar el usuario")
         return
       }
-      toast.success("Usuario actualizado correctamente")
+      await onSuccess()
+      setSubmitting(false)
+      onOpenChange(false)
+      resetForm()
+      afterNextPaint(() => toast.success("Usuario actualizado correctamente"))
     } else {
       const result = await createUserAction({
         username: username.trim(),
@@ -96,17 +102,17 @@ export function UserForm({ open, onOpenChange, user, onSuccess }: UserFormProps)
         name: name.trim(),
         email: email.trim(),
       })
-      setSubmitting(false)
       if (!result.ok) {
+        setSubmitting(false)
         toast.error(result.error ?? "No se pudo crear el usuario")
         return
       }
-      toast.success("Usuario creado correctamente")
+      await onSuccess()
+      setSubmitting(false)
+      onOpenChange(false)
+      resetForm()
+      afterNextPaint(() => toast.success("Usuario creado correctamente"))
     }
-
-    onOpenChange(false)
-    resetForm()
-    onSuccess()
   }
 
   return (
@@ -189,10 +195,16 @@ export function UserForm({ open, onOpenChange, user, onSuccess }: UserFormProps)
         </form>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>Cancelar</DialogClose>
+          <DialogClose render={<Button variant="outline" disabled={submitting} />}>Cancelar</DialogClose>
           <Button type="submit" form="user-form" disabled={submitting}>
             <Settings className="size-4" data-icon="inline-start" />
-            {submitting ? "Guardando…" : isEditing ? "Guardar cambios" : "Crear usuario"}
+            {submitting ? (
+              <LoadingDots label="Guardando" />
+            ) : isEditing ? (
+              "Guardar cambios"
+            ) : (
+              "Crear usuario"
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

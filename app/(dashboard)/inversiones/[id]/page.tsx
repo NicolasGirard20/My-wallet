@@ -328,8 +328,10 @@ export default function InversionDetallePage() {
         onOpenChange={(open) => { if (!open) setConfirmDeleteContribId(null) }}
         title="Eliminar movimiento"
         description="¿Estás seguro de eliminar este movimiento? El valor actual de la inversión se ajustará automáticamente."
-        onConfirm={() => {
-          if (confirmDeleteContribId !== null) deleteContribution(confirmDeleteContribId)
+        onConfirm={async () => {
+          if (confirmDeleteContribId !== null) {
+            await deleteContribution(confirmDeleteContribId)
+          }
         }}
       />
 

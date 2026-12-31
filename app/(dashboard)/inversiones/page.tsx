@@ -255,8 +255,10 @@ export default function InversionesPage() {
         onOpenChange={(open) => { if (!open) setConfirmDeleteId(null) }}
         title="Eliminar inversión"
         description="¿Estás seguro de eliminar esta inversión? Esta acción no se puede deshacer."
-        onConfirm={() => {
-          if (confirmDeleteId !== null) deleteInvestment(confirmDeleteId)
+        onConfirm={async () => {
+          if (confirmDeleteId !== null) {
+            await deleteInvestment(confirmDeleteId)
+          }
         }}
       />
     </>

@@ -57,14 +57,16 @@ function errorCountByReason(errors: ParsedExcelResult["errors"]) {
         ? "Monto inválido"
         : err.reason.startsWith("Fecha inválida")
           ? "Fecha inválida"
-          : "Otro"
+          : err.reason.startsWith("Cuenta corriente inexistente")
+            ? "Cuenta inexistente"
+            : "Otro"
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
   return Array.from(counts.entries())
 }
 
 export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
-  const { categories, addCategory, importTransactions } = useData()
+  const { categories, checkingAccounts, addCategory, importTransactions } = useData()
   const { currency } = useCurrency()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -116,7 +118,7 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
     setStep("preview")
     try {
       const rows = await parseExcelFile(file)
-      const result = validateExcelRows(rows, categories, currency)
+      const result = validateExcelRows(rows, categories, currency, checkingAccounts)
       setParsed(result)
     } catch (err) {
       if (err instanceof ParseFileError) {
@@ -157,6 +159,7 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
       amount: row.amount,
       description: row.description,
       categoryId: catNameToId.get(`${row.kind}:${row.categoryName.toLowerCase()}`) ?? row.categoryId,
+      checkingAccountId: row.checkingAccountId,
       date: row.date,
     }))
 
@@ -177,7 +180,7 @@ const hasStructuralErrors = (parsed?.structuralErrors.length ?? 0) > 0
         <DialogHeader>
           <DialogTitle>Importar desde Excel</DialogTitle>
           <DialogDescription>
-            Subí un archivo .xlsx con columnas: Tipo, Fecha, Descripción, Categoría, Monto ({currency}).
+            Subí un archivo .xlsx con columnas: Tipo, Fecha, Descripción, Categoría, Cuenta (opcional), Monto ({currency}).
             {newCatCount > 0 && step === "preview" && (
               <> Se crearán {newCatCount} categorías nuevas automáticamente.</>
             )}
@@ -245,6 +248,7 @@ const hasStructuralErrors = (parsed?.structuralErrors.length ?? 0) > 0
                     <li><strong>Fecha</strong> — AAAA-MM-DD, DD/MM/AAAA o número de serie de Excel</li>
                     <li><strong>Descripción</strong> — texto libre (opcional)</li>
                     <li><strong>Categoría</strong> — si no existe, se crea automáticamente</li>
+                    <li><strong>Cuenta</strong> — opcional. Si se indica, debe coincidir con una cuenta corriente existente; si no existe, se marca error</li>
                     <li><strong>Monto ({currency})</strong> — número mayor a cero. Usá punto para decimales (ej: 1500.50)</li>
                   </ul>
                   <p className="mt-1 text-foreground">Las filas totalmente vacías se ignoran. Máximo 5000 filas, archivos de hasta 5 MB.</p>
@@ -321,6 +325,7 @@ const hasStructuralErrors = (parsed?.structuralErrors.length ?? 0) > 0
                         <TableHead className="w-24">Fecha</TableHead>
                         <TableHead>Descripción</TableHead>
                         <TableHead>Categoría</TableHead>
+                        <TableHead>Cuenta</TableHead>
                         <TableHead className="text-right">Monto</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -342,6 +347,9 @@ const hasStructuralErrors = (parsed?.structuralErrors.length ?? 0) > 0
                           </TableCell>
                           <TableCell className="max-w-40 truncate">{row.description}</TableCell>
                           <TableCell className="max-w-28 truncate">{row.categoryName}</TableCell>
+                          <TableCell className="max-w-28 truncate text-muted-foreground">
+                            {row.accountName ?? "—"}
+                          </TableCell>
                           <TableCell className="text-right">
                             <AmountDisplay value={row.amount} kind={row.kind} showSign />
                           </TableCell>
@@ -349,7 +357,7 @@ const hasStructuralErrors = (parsed?.structuralErrors.length ?? 0) > 0
                       ))}
                       {validCount > 20 && (
                         <TableRow>
-                          <TableCell colSpan={5} className="text-center text-xs text-muted-foreground">
+                          <TableCell colSpan={6} className="text-center text-xs text-muted-foreground">
                             … y {validCount - 20} más
                           </TableCell>
                         </TableRow>

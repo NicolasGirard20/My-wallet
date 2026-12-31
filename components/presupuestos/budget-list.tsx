@@ -20,6 +20,7 @@ import { AmountDisplay } from "@/components/shared/amount-display"
 import { useData } from "@/context/data-context"
 import { useCurrency } from "@/context/currency-context"
 import { calculateBudgetConsumption } from "@/lib/selectors"
+import { afterNextPaint } from "@/lib/utils"
 import { BudgetCard } from "./budget-card"
 import { BudgetFormDialog } from "./budget-form-dialog"
 import type { Budget } from "@/lib/types"
@@ -164,11 +165,9 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
       await deleteBudgets(ids)
       setSelectedIds(new Set())
       setSelectionMode(false)
-      toast.success(
-        ids.length === 1
-          ? "1 presupuesto eliminado"
-          : `${ids.length} presupuestos eliminados`,
-      )
+      const label =
+        ids.length === 1 ? "1 presupuesto eliminado" : `${ids.length} presupuestos eliminados`
+      afterNextPaint(() => toast.success(label))
     } catch {
       toast.error("No se pudieron eliminar los presupuestos seleccionados")
     }
@@ -178,8 +177,8 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
     if (!editingBudget) return
     try {
       await updateBudget(editingBudget.id, data)
-      toast.success("Presupuesto actualizado exitosamente")
       setEditingBudget(null)
+      afterNextPaint(() => toast.success("Presupuesto actualizado exitosamente"))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Error al actualizar presupuesto")
     }
@@ -189,8 +188,8 @@ export function BudgetList({ onCreateNew }: BudgetListProps) {
     if (deletingId === null) return
     try {
       await deleteBudget(deletingId)
-      toast.success("Presupuesto eliminado")
       setDeletingId(null)
+      afterNextPaint(() => toast.success("Presupuesto eliminado"))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Error al eliminar presupuesto")
     }

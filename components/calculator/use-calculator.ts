@@ -75,6 +75,60 @@ export function formatCalcValue(value: string): string {
   return num.toLocaleString("es-AR", { maximumFractionDigits: 10 })
 }
 
+/**
+ * Parses a numeric string from the clipboard into a normalized calculator value.
+ * Supports es-AR ("1.234,56", "$ 1.234,50"), US ("1,234.56"), plain ("1234.56", "1234,56"),
+ * and negative numbers including unicode minus ("−100").
+ * Returns null if the text does not contain a valid finite number.
+ */
+export function parseClipboardNumber(raw: string): string | null {
+  if (!raw) return null
+
+  const cleaned = raw
+    .trim()
+    .replace(/\u2212/g, "-")
+    .replace(/\s+/g, "")
+
+  if (!cleaned) return null
+
+  const numericMatch = cleaned.match(/-?[\d.,]+/)
+  if (!numericMatch) return null
+
+  const token = numericMatch[0]
+  const isNegative = token.startsWith("-")
+  const unsigned = token.replace(/[^\d.,]/g, "")
+
+  if (!/\d/.test(unsigned)) return null
+
+  const lastComma = unsigned.lastIndexOf(",")
+  const lastDot = unsigned.lastIndexOf(".")
+
+  let normalized: string
+  if (lastComma !== -1 && lastDot !== -1) {
+    if (lastComma > lastDot) {
+      // es-AR style: 1.234,56
+      normalized = unsigned.replace(/\./g, "").replace(",", ".")
+    } else {
+      // US style: 1,234.56
+      normalized = unsigned.replace(/,/g, "")
+    }
+  } else if (lastComma !== -1) {
+    const commaCount = (unsigned.match(/,/g) ?? []).length
+    normalized = commaCount > 1 ? unsigned.replace(/,/g, "") : unsigned.replace(",", ".")
+  } else if (lastDot !== -1) {
+    const dotCount = (unsigned.match(/\./g) ?? []).length
+    normalized = dotCount > 1 ? unsigned.replace(/\./g, "") : unsigned
+  } else {
+    normalized = unsigned
+  }
+
+  const num = Number(normalized)
+  if (!Number.isFinite(num)) return null
+
+  const signed = isNegative && num !== 0 ? -num : num
+  return String(round(signed))
+}
+
 function loadHistory(): HistoryEntry[] {
   try {
     const stored = localStorage.getItem(HISTORY_KEY)

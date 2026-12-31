@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { ArrowLeftRight, CalendarClock, PiggyBank, Plus, Target, TrendingUp } from "lucide-react"
+import { afterNextPaint } from "@/lib/utils"
 import { toast } from "sonner"
 
 import { SavingFormDialog } from "@/components/ahorros/saving-form-dialog"
@@ -30,7 +31,7 @@ export function FloatingQuickCreate() {
 
   async function handleCreateBudget(data: Omit<Budget, "id">) {
     await addBudget(data)
-    toast.success("Presupuesto creado")
+    afterNextPaint(() => toast.success("Presupuesto creado"))
   }
 
   return (

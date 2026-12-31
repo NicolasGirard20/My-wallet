@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { LoadingDots } from "@/components/shared/loading-dots"
+import { afterNextPaint } from "@/lib/utils"
 import {
   Dialog,
   DialogClose,
@@ -72,8 +74,8 @@ export function InvestmentFormDialog({ open, onOpenChange }: InvestmentFormDialo
         checkingAccountId: checkingAccountId ?? null,
         currency: acc?.currency ?? globalCurrency,
       })
-      toast.success("Inversión creada")
       onOpenChange(false)
+      afterNextPaint(() => toast.success("Inversión creada"))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Error al crear la inversión")
     } finally {
@@ -145,9 +147,9 @@ export function InvestmentFormDialog({ open, onOpenChange }: InvestmentFormDialo
           </FieldGroup>
 
           <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />}>Cancelar</DialogClose>
+            <DialogClose render={<Button type="button" variant="outline" disabled={submitting} />}>Cancelar</DialogClose>
             <Button type="submit" disabled={submitting}>
-              {submitting ? "Guardando..." : "Guardar"}
+              {submitting ? <LoadingDots label="Guardando" /> : "Guardar"}
             </Button>
           </DialogFooter>
         </form>

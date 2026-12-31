@@ -43,7 +43,7 @@ import { exportTransactionsToExcel } from "@/lib/excel"
 import { formatCurrency, formatDate } from "@/lib/format"
 import { isSavingsOrInvestmentTransaction } from "@/lib/selectors"
 import type { Category, Transaction, TransactionKind } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { afterNextPaint, cn } from "@/lib/utils"
 
 type SortKey = "date" | "amount"
 
@@ -272,11 +272,11 @@ export function TransactionTable({
     try {
       await deleteTransactions(idsToDelete)
       setSelectedIds(new Set())
-      toast.success(
+      const label =
         idsToDelete.length === 1
           ? "1 movimiento eliminado"
-          : `${idsToDelete.length} movimientos eliminados`,
-      )
+          : `${idsToDelete.length} movimientos eliminados`
+      afterNextPaint(() => toast.success(label))
     } catch {
       toast.error("No se pudieron eliminar los movimientos seleccionados")
     }
@@ -718,16 +718,16 @@ export function TransactionTable({
         title="Eliminar movimiento"
         description={deleteDescription}
         confirmLabel="Eliminar"
-        onConfirm={() => {
-          if (pendingDelete) {
-            deleteTransaction(pendingDelete.id)
-            setSelectedIds((prev) => {
-              if (!prev.has(pendingDelete.id)) return prev
-              const next = new Set(prev)
-              next.delete(pendingDelete.id)
-              return next
-            })
-          }
+        onConfirm={async () => {
+          if (!pendingDelete) return
+          const deletedId = pendingDelete.id
+          await deleteTransaction(deletedId)
+          setSelectedIds((prev) => {
+            if (!prev.has(deletedId)) return prev
+            const next = new Set(prev)
+            next.delete(deletedId)
+            return next
+          })
           setPendingDelete(null)
         }}
       />

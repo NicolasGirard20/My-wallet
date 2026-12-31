@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { ColorPicker } from "@/components/shared/color-picker"
+import { LoadingDots } from "@/components/shared/loading-dots"
+import { afterNextPaint } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -85,8 +87,8 @@ export function SavingFormDialog({ open, onOpenChange }: SavingFormDialogProps) 
         checkingAccountId: checkingAccountId ?? null,
         currency: acc?.currency ?? globalCurrency,
       })
-      toast.success("Meta de ahorro creada")
       onOpenChange(false)
+      afterNextPaint(() => toast.success("Meta de ahorro creada"))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Error al crear la meta de ahorro")
     } finally {
@@ -178,9 +180,9 @@ export function SavingFormDialog({ open, onOpenChange }: SavingFormDialogProps) 
           </FieldGroup>
 
           <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />}>Cancelar</DialogClose>
+            <DialogClose render={<Button type="button" variant="outline" disabled={submitting} />}>Cancelar</DialogClose>
             <Button type="submit" disabled={submitting}>
-              {submitting ? "Guardando..." : "Guardar meta"}
+              {submitting ? <LoadingDots label="Guardando" /> : "Guardar meta"}
             </Button>
           </DialogFooter>
         </form>

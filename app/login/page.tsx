@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Eye, EyeOff, Wallet } from "lucide-react"
-import { toast } from "sonner"
+import { Eye, EyeOff, Loader2, Wallet } from "lucide-react"
 
 import { useAuth } from "@/context/auth-context"
 import { Button } from "@/components/ui/button"
@@ -29,10 +28,11 @@ export default function LoginPage() {
     setLoading(true)
     setError(null)
 
+    let succeeded = false
     try {
       const result = await login(username, password)
       if (result.ok) {
-        toast.success("Bienvenido a My Wallet")
+        succeeded = true
         router.replace("/inicio")
       } else {
         setError(result.error ?? "Error al iniciar sesión")
@@ -40,7 +40,9 @@ export default function LoginPage() {
     } catch {
       setError("Error de conexión")
     } finally {
-      setLoading(false)
+      if (!succeeded) {
+        setLoading(false)
+      }
     }
   }
 
@@ -140,7 +142,14 @@ export default function LoginPage() {
               ) : null}
 
               <Button type="submit" size="lg" className="w-full" disabled={loading}>
-                {loading ? "Ingresando..." : "Ingresar"}
+                {loading ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Ingresando...
+                  </>
+                ) : (
+                  "Ingresar"
+                )}
               </Button>
             </FieldGroup>
           </form>
