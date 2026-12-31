@@ -1,7 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { CreditCard, MinusCircle, Plus, PlusCircle, Target, Trash2, TrendingUp } from "lucide-react"
+import { toast } from "sonner"
 
 import { PageHeader } from "@/components/layout/page-header"
 import { AmountDisplay } from "@/components/shared/amount-display"
@@ -17,7 +18,7 @@ import { cn } from "@/lib/utils"
 import type { SavingGoal } from "@/lib/types"
 
 export default function AhorrosPage() {
-  const { savings, checkingAccounts, selectedAccountId, addSaving, updateSaving, deleteSaving } = useData()
+  const { savings, checkingAccounts, selectedAccountId, addSaving, updateSaving, deleteSaving, deleteSavings } = useData()
   const { currency: globalCurrency } = useCurrency()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
@@ -43,6 +44,60 @@ export default function AhorrosPage() {
   const [withdrawAccountId, setWithdrawAccountId] = useState<number | null>(null)
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
+  const selectAllRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [selectedAccountId])
+
+  const visibleIds = useMemo(() => new Set(savings.map((g) => g.id)), [savings])
+  const effectiveSelectedIds = useMemo(
+    () => Array.from(selectedIds).filter((id) => visibleIds.has(id)),
+    [selectedIds, visibleIds],
+  )
+  const allSelected = savings.length > 0 && effectiveSelectedIds.length === savings.length
+  const someSelected = effectiveSelectedIds.length > 0 && !allSelected
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelected
+    }
+  }, [someSelected])
+
+  function toggleSelectAll() {
+    if (allSelected) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(savings.map((g) => g.id)))
+    }
+  }
+
+  function toggleSelectOne(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  async function handleBulkDelete() {
+    const ids = effectiveSelectedIds
+    if (ids.length === 0) return
+    try {
+      await deleteSavings(ids)
+      setSelectedIds(new Set())
+      toast.success(
+        ids.length === 1
+          ? "1 meta de ahorro eliminada"
+          : `${ids.length} metas de ahorro eliminadas`,
+      )
+    } catch {
+      toast.error("No se pudieron eliminar las metas seleccionadas")
+    }
+  }
 
   function handleOpenCreate() {
     const defaultAcc =
@@ -212,20 +267,75 @@ export default function AhorrosPage() {
         </Card>
       ) : null}
 
+      {savings.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card px-4 py-2.5">
+          <div className="flex items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allSelected}
+                onChange={toggleSelectAll}
+                className="size-4 cursor-pointer rounded border-border accent-primary"
+                aria-label="Seleccionar todos"
+              />
+              <span>Seleccionar todos</span>
+            </label>
+            {effectiveSelectedIds.length > 0 && (
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                {effectiveSelectedIds.length}{" "}
+                {effectiveSelectedIds.length === 1 ? "seleccionada" : "seleccionadas"}
+              </span>
+            )}
+          </div>
+          {effectiveSelectedIds.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Limpiar
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => setConfirmBulkDelete(true)}
+              >
+                <Trash2 className="size-4" data-icon="inline-start" />
+                Eliminar seleccionados ({effectiveSelectedIds.length})
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {savings.map((goal) => {
           const progress = Math.min((goal.saved / goal.target) * 100, 100)
           const linkedAccount = checkingAccounts.find((a) => a.id === goal.checkingAccountId)
+          const isSelected = selectedIds.has(goal.id)
 
           return (
             <Card
               key={goal.id}
               onClick={() => handleEdit(goal)}
-              className="cursor-pointer overflow-hidden transition-all duration-200 hover:border-primary/50 hover:shadow-md active:scale-[0.99]"
+              className={cn(
+                "cursor-pointer overflow-hidden transition-all duration-200 hover:border-primary/50 hover:shadow-md active:scale-[0.99]",
+                isSelected && "border-primary/60 ring-1 ring-primary/30",
+              )}
             >
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => toggleSelectOne(goal.id)}
+                      className="size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                      aria-label={`Seleccionar ${goal.name}`}
+                    />
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-md" style={{ backgroundColor: `var(${goal.color})`, color: "white" }}>
                       <Target className="size-4" />
                     </span>
@@ -458,9 +568,25 @@ export default function AhorrosPage() {
         onOpenChange={(open) => { if (!open) setConfirmDeleteId(null) }}
         title="Eliminar meta"
         description="¿Estás seguro de eliminar esta meta de ahorro? Esta acción no se puede deshacer."
-        onConfirm={() => {
-          if (confirmDeleteId !== null) deleteSaving(confirmDeleteId)
+        onConfirm={async () => {
+          if (confirmDeleteId === null) return
+          try {
+            await deleteSaving(confirmDeleteId)
+            toast.success("Meta de ahorro eliminada")
+          } catch {
+            toast.error("No se pudo eliminar la meta de ahorro")
+          }
         }}
+      />
+
+      {/* Modal Eliminar Metas Seleccionadas */}
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onOpenChange={setConfirmBulkDelete}
+        title="Eliminar metas seleccionadas"
+        description={`¿Estás seguro de eliminar ${effectiveSelectedIds.length} ${effectiveSelectedIds.length === 1 ? "meta" : "metas"} de ahorro? Los movimientos vinculados se conservarán sin eliminarse.`}
+        confirmLabel={`Eliminar (${effectiveSelectedIds.length})`}
+        onConfirm={handleBulkDelete}
       />
     </>
   )

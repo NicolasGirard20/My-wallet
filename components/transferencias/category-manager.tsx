@@ -26,7 +26,15 @@ interface CategoryManagerProps {
 }
 
 export function CategoryManager({ kind, open, onOpenChange }: CategoryManagerProps) {
-  const { categoriesByKind, transactions, addCategory, updateCategory, deleteCategory } = useData()
+  const {
+    categoriesByKind,
+    allTransactions,
+    services,
+    budgets,
+    addCategory,
+    updateCategory,
+    deleteCategory,
+  } = useData()
   const categories = categoriesByKind(kind)
 
   const [newName, setNewName] = useState("")
@@ -37,6 +45,28 @@ export function CategoryManager({ kind, open, onOpenChange }: CategoryManagerPro
   const [toDelete, setToDelete] = useState<Category | null>(null)
 
   const noun = kind === "income" ? "ingreso" : "gasto"
+
+  function getUsage(categoryId: number) {
+    const txCount = allTransactions.filter((t) => t.categoryId === categoryId).length
+    const serviceCount = services.filter((s) => s.categoryId === categoryId).length
+    const budgetCount = budgets.filter((b) => b.categoryIds.includes(categoryId)).length
+    return {
+      txCount,
+      serviceCount,
+      budgetCount,
+      isBlocked: txCount > 0 || serviceCount > 0,
+    }
+  }
+
+  function getBlockedReason(txCount: number, serviceCount: number): string {
+    if (txCount > 0 && serviceCount > 0) {
+      return `No se puede eliminar: tiene ${txCount} ${txCount === 1 ? "movimiento" : "movimientos"} y ${serviceCount} ${serviceCount === 1 ? "servicio" : "servicios"} asociados`
+    }
+    if (txCount > 0) {
+      return `No se puede eliminar: tiene ${txCount} ${txCount === 1 ? "movimiento asociado" : "movimientos asociados"}`
+    }
+    return `No se puede eliminar: tiene ${serviceCount} ${serviceCount === 1 ? "servicio asociado" : "servicios asociados"}`
+  }
 
   function handleAdd() {
     if (!newName.trim()) {
@@ -67,16 +97,26 @@ export function CategoryManager({ kind, open, onOpenChange }: CategoryManagerPro
     }
   }
 
-  function confirmDelete() {
+  async function confirmDelete() {
     if (!toDelete) return
-    const used = transactions.some((t) => t.categoryId === toDelete.id)
-    if (used) {
-      toast.error("No se puede eliminar: hay movimientos con esta categoría")
+    const usage = getUsage(toDelete.id)
+    if (usage.isBlocked) {
+      toast.error(getBlockedReason(usage.txCount, usage.serviceCount))
       return
     }
-    deleteCategory(toDelete.id)
-    toast.success("Categoría eliminada")
+    try {
+      await deleteCategory(toDelete.id)
+      toast.success("Categoría eliminada")
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "No se pudo eliminar la categoría",
+      )
+    }
   }
+
+  const toDeleteBudgetCount = toDelete ? getUsage(toDelete.id).budgetCount : 0
 
   return (
     <>
@@ -111,8 +151,9 @@ export function CategoryManager({ kind, open, onOpenChange }: CategoryManagerPro
 
           {/* List */}
           <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
-            {categories.map((cat) =>
-              editingId === cat.id ? (
+            {categories.map((cat) => {
+              const usage = getUsage(cat.id)
+              return editingId === cat.id ? (
                 <div key={cat.id} className="flex flex-col gap-2 rounded-lg border border-primary/40 p-3">
                   <Input value={editName} onChange={(e) => setEditName(e.target.value)} autoFocus />
                   <div className="flex items-center justify-between gap-2">
@@ -132,8 +173,15 @@ export function CategoryManager({ kind, open, onOpenChange }: CategoryManagerPro
                   key={cat.id}
                   className="flex items-center justify-between gap-2 rounded-lg border p-2.5"
                 >
-                  <CategoryBadge name={cat.name} color={cat.color} />
-                  <div className="flex gap-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <CategoryBadge name={cat.name} color={cat.color} />
+                    {!usage.isBlocked && usage.budgetCount > 0 && (
+                      <span className="shrink-0 rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+                        {usage.budgetCount} {usage.budgetCount === 1 ? "presupuesto" : "presupuestos"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 gap-0.5">
                     <Button
                       size="icon-sm"
                       variant="ghost"
@@ -145,15 +193,26 @@ export function CategoryManager({ kind, open, onOpenChange }: CategoryManagerPro
                     <Button
                       size="icon-sm"
                       variant="ghost"
+                      disabled={usage.isBlocked}
                       onClick={() => setToDelete(cat)}
                       aria-label={`Eliminar ${cat.name}`}
+                      title={
+                        usage.isBlocked
+                          ? getBlockedReason(usage.txCount, usage.serviceCount)
+                          : `Eliminar ${cat.name}`
+                      }
+                      className={
+                        usage.isBlocked
+                          ? "opacity-40"
+                          : "text-muted-foreground hover:text-destructive"
+                      }
                     >
                       <Trash2 className="size-4" />
                     </Button>
                   </div>
                 </div>
-              ),
-            )}
+              )
+            })}
           </div>
         </DialogContent>
       </Dialog>
@@ -162,7 +221,11 @@ export function CategoryManager({ kind, open, onOpenChange }: CategoryManagerPro
         open={toDelete !== null}
         onOpenChange={(o) => !o && setToDelete(null)}
         title={`Eliminar categoría "${toDelete?.name}"`}
-        description="Esta acción no se puede deshacer."
+        description={
+          toDeleteBudgetCount > 0
+            ? `Esta categoría está vinculada a ${toDeleteBudgetCount} ${toDeleteBudgetCount === 1 ? "presupuesto" : "presupuestos"}. Al eliminarla se quitará de ellos (si un presupuesto queda sin categorías, pasará a ser Global). Esta acción no se puede deshacer.`
+            : "Esta acción no se puede deshacer."
+        }
         onConfirm={confirmDelete}
       />
     </>

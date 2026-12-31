@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, Search, Tags, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
@@ -28,7 +28,16 @@ type SortKey = "name" | "count"
 type SortDirection = "asc" | "desc"
 
 export default function CategoriasPage() {
-  const { categories, allTransactions, addCategory, updateCategory, deleteCategory } = useData()
+  const {
+    categories,
+    allTransactions,
+    services,
+    budgets,
+    addCategory,
+    updateCategory,
+    deleteCategory,
+    deleteCategories,
+  } = useData()
 
   const [query, setQuery] = useState("")
   const [kindFilter, setKindFilter] = useState<KindFilter>("all")
@@ -49,6 +58,12 @@ export default function CategoriasPage() {
   // Delete state
   const [toDelete, setToDelete] = useState<Category | null>(null)
 
+  // Bulk selection state
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
+  const selectAllDesktopRef = useRef<HTMLInputElement>(null)
+  const selectAllMobileRef = useRef<HTMLInputElement>(null)
+
   const usageCountMap = useMemo(() => {
     const map = new Map<number, number>()
     for (const t of allTransactions) {
@@ -56,6 +71,41 @@ export default function CategoriasPage() {
     }
     return map
   }, [allTransactions])
+
+  const serviceCountMap = useMemo(() => {
+    const map = new Map<number, number>()
+    for (const s of services) {
+      if (s.categoryId != null) {
+        map.set(s.categoryId, (map.get(s.categoryId) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [services])
+
+  const budgetCountMap = useMemo(() => {
+    const map = new Map<number, number>()
+    for (const b of budgets) {
+      for (const catId of b.categoryIds) {
+        map.set(catId, (map.get(catId) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [budgets])
+
+  const isInUse = (id: number) =>
+    (usageCountMap.get(id) ?? 0) > 0 || (serviceCountMap.get(id) ?? 0) > 0
+
+  const getBlockedReason = (id: number) => {
+    const txCount = usageCountMap.get(id) ?? 0
+    const svcCount = serviceCountMap.get(id) ?? 0
+    if (txCount > 0 && svcCount > 0) {
+      return `No se puede eliminar: tiene ${txCount} ${txCount === 1 ? "movimiento" : "movimientos"} y ${svcCount} ${svcCount === 1 ? "servicio" : "servicios"} asociados`
+    }
+    if (txCount > 0) {
+      return `No se puede eliminar: tiene ${txCount} ${txCount === 1 ? "movimiento asociado" : "movimientos asociados"}`
+    }
+    return `No se puede eliminar: tiene ${svcCount} ${svcCount === 1 ? "servicio asociado" : "servicios asociados"}`
+  }
 
   const stats = useMemo(() => {
     let expense = 0
@@ -66,9 +116,11 @@ export default function CategoriasPage() {
     for (const c of categories) {
       if (c.kind === "expense") expense += 1
       else income += 1
-      const count = usageCountMap.get(c.id) ?? 0
-      if (count === 0) unused += 1
-      if (count > maxCount) maxCount = count
+      const txCount = usageCountMap.get(c.id) ?? 0
+      const svcCount = serviceCountMap.get(c.id) ?? 0
+      const total = txCount + svcCount
+      if (total === 0) unused += 1
+      if (total > maxCount) maxCount = total
     }
 
     return {
@@ -78,7 +130,7 @@ export default function CategoriasPage() {
       unused,
       maxCount,
     }
-  }, [categories, usageCountMap])
+  }, [categories, usageCountMap, serviceCountMap])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -89,12 +141,58 @@ export default function CategoriasPage() {
       .filter((c) => (q ? c.name.toLowerCase().includes(q) : true))
       .sort((a, b) => {
         if (sortKey === "count") {
-          const diff = (usageCountMap.get(a.id) ?? 0) - (usageCountMap.get(b.id) ?? 0)
+          const totalA = (usageCountMap.get(a.id) ?? 0) + (serviceCountMap.get(a.id) ?? 0)
+          const totalB = (usageCountMap.get(b.id) ?? 0) + (serviceCountMap.get(b.id) ?? 0)
+          const diff = totalA - totalB
           if (diff !== 0) return diff * direction
         }
         return a.name.localeCompare(b.name, "es") * direction
       })
-  }, [categories, kindFilter, query, sortDirection, sortKey, usageCountMap])
+  }, [categories, kindFilter, query, sortDirection, sortKey, usageCountMap, serviceCountMap])
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [kindFilter, query])
+
+  const filteredIdSet = useMemo(() => new Set(filtered.map((c) => c.id)), [filtered])
+  const effectiveSelectedIds = useMemo(
+    () => Array.from(selectedIds).filter((id) => filteredIdSet.has(id)),
+    [selectedIds, filteredIdSet],
+  )
+  const allSelected = filtered.length > 0 && effectiveSelectedIds.length === filtered.length
+  const someSelected = effectiveSelectedIds.length > 0 && !allSelected
+
+  useEffect(() => {
+    if (selectAllDesktopRef.current) {
+      selectAllDesktopRef.current.indeterminate = someSelected
+    }
+    if (selectAllMobileRef.current) {
+      selectAllMobileRef.current.indeterminate = someSelected
+    }
+  }, [someSelected])
+
+  function toggleSelectAll() {
+    if (allSelected) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(filtered.map((c) => c.id)))
+    }
+  }
+
+  function toggleSelectOne(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const affectedBudgetsCount = useMemo(() => {
+    if (effectiveSelectedIds.length === 0) return 0
+    const selectedSet = new Set(effectiveSelectedIds)
+    return budgets.filter((b) => b.categoryIds.some((id) => selectedSet.has(id))).length
+  }, [budgets, effectiveSelectedIds])
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -156,19 +254,50 @@ export default function CategoriasPage() {
 
   async function confirmDelete() {
     if (!toDelete) return
-    const used = (usageCountMap.get(toDelete.id) ?? 0) > 0
-    if (used) {
-      toast.error("No se puede eliminar: hay movimientos con esta categoría")
+    if (isInUse(toDelete.id)) {
+      toast.error(getBlockedReason(toDelete.id))
       setToDelete(null)
       return
     }
     try {
       await deleteCategory(toDelete.id)
       toast.success("Categoría eliminada")
-    } catch {
-      toast.error("No se pudo eliminar la categoría")
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "No se pudo eliminar la categoría",
+      )
     } finally {
       setToDelete(null)
+    }
+  }
+
+  async function handleBulkDelete() {
+    const ids = effectiveSelectedIds
+    if (ids.length === 0) return
+    try {
+      const result = await deleteCategories(ids)
+      if (result.deletedIds.length > 0) {
+        toast.success(
+          result.deletedIds.length === 1
+            ? "1 categoría eliminada"
+            : `${result.deletedIds.length} categorías eliminadas`,
+        )
+      }
+      if (result.skipped.length > 0) {
+        const details = result.skipped.map((s) => `${s.name} (${s.reason})`).join(", ")
+        toast.warning(
+          `${result.skipped.length} ${result.skipped.length === 1 ? "categoría omitida" : "categorías omitidas"}: ${details}`,
+        )
+      }
+      setSelectedIds(new Set())
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "No se pudieron eliminar las categorías seleccionadas",
+      )
     }
   }
 
@@ -347,6 +476,35 @@ export default function CategoriasPage() {
           </div>
         </div>
 
+        {/* Contextual bulk selection bar */}
+        {effectiveSelectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-4 py-2.5">
+            <span className="text-xs font-medium text-foreground tabular-nums">
+              {effectiveSelectedIds.length}{" "}
+              {effectiveSelectedIds.length === 1 ? "categoría seleccionada" : "categorías seleccionadas"}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Limpiar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => setConfirmBulkDelete(true)}
+              >
+                <Trash2 className="size-3.5" data-icon="inline-start" />
+                Eliminar seleccionados ({effectiveSelectedIds.length})
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Table content */}
         {filtered.length === 0 ? (
           <div className="p-8">
@@ -378,196 +536,399 @@ export default function CategoriasPage() {
             </Empty>
           </div>
         ) : (
-          <div className="max-h-[60vh] overflow-y-auto">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
-                <TableRow className="border-border/70 hover:bg-transparent">
-                  <TableHead className="h-10 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort("name")}
-                      className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
-                    >
-                      Categoría
-                      {renderSortIcon("name")}
-                    </button>
-                  </TableHead>
-                  <TableHead className="hidden h-10 w-32 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:table-cell">
-                    Tipo
-                  </TableHead>
-                  <TableHead className="h-10 w-44 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort("count")}
-                      className="ml-auto inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
-                    >
-                      Movimientos
-                      {renderSortIcon("count")}
-                    </button>
-                  </TableHead>
-                  <TableHead className="h-10 w-24 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    Acciones
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-
-              <TableBody>
+          <>
+            {/* Mobile cards */}
+            <div className="sm:hidden">
+              <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-4 py-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+                  <input
+                    ref={selectAllMobileRef}
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleSelectAll}
+                    className="size-4 cursor-pointer rounded border-border accent-primary"
+                    aria-label="Seleccionar todos"
+                  />
+                  <span>Seleccionar todos</span>
+                </label>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {filtered.length} {filtered.length === 1 ? "categoría" : "categorías"}
+                </span>
+              </div>
+              <div className="divide-y divide-border/60">
                 {filtered.map((cat) => {
                   const isEditing = editingId === cat.id
-                  const count = usageCountMap.get(cat.id) ?? 0
-                  const usageRatio = stats.maxCount > 0 ? Math.round((count / stats.maxCount) * 100) : 0
+                  const txCount = usageCountMap.get(cat.id) ?? 0
+                  const svcCount = serviceCountMap.get(cat.id) ?? 0
+                  const budgetCount = budgetCountMap.get(cat.id) ?? 0
+                  const blocked = txCount > 0 || svcCount > 0
                   const isIncome = cat.kind === "income"
+                  const isSelected = selectedIds.has(cat.id)
 
                   if (isEditing) {
                     return (
-                      <TableRow
-                        key={cat.id}
-                        className="border-border/60 bg-muted/30 hover:bg-muted/30"
-                      >
-                        <TableCell colSpan={4} className="whitespace-normal p-4">
-                          <div className="space-y-3">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                              <Input
-                                value={editName}
-                                onChange={(e) => setEditName(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                                    e.preventDefault()
-                                    saveEdit()
-                                  } else if (e.key === "Escape") {
-                                    setEditingId(null)
-                                  }
-                                }}
-                                className="flex-1 bg-background"
-                                placeholder="Nombre de la categoría"
-                                autoFocus
-                              />
-                              <div className="flex items-center justify-end gap-2">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => setEditingId(null)}
-                                >
-                                  Cancelar
-                                </Button>
-                                <Button type="button" size="sm" onClick={saveEdit}>
-                                  Guardar
-                                </Button>
-                              </div>
-                            </div>
-                            <ColorPicker value={editColor} onChange={setEditColor} />
-                          </div>
-                        </TableCell>
-                      </TableRow>
+                      <div key={cat.id} className="bg-muted/30 p-4 space-y-3">
+                        <Input
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                              e.preventDefault()
+                              saveEdit()
+                            } else if (e.key === "Escape") {
+                              setEditingId(null)
+                            }
+                          }}
+                          className="bg-background"
+                          placeholder="Nombre de la categoría"
+                          autoFocus
+                        />
+                        <ColorPicker value={editColor} onChange={setEditColor} />
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setEditingId(null)}
+                          >
+                            Cancelar
+                          </Button>
+                          <Button type="button" size="sm" onClick={saveEdit}>
+                            Guardar
+                          </Button>
+                        </div>
+                      </div>
                     )
                   }
 
                   return (
-                    <TableRow
+                    <div
                       key={cat.id}
-                      className="group border-border/60 transition-colors hover:bg-muted/40"
+                      className={cn(
+                        "flex items-start justify-between gap-3 px-4 py-3 transition-colors",
+                        isSelected && "bg-primary/5",
+                      )}
                     >
-                      {/* Category identity */}
-                      <TableCell className="min-w-0 px-4 py-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            aria-hidden
-                            className="size-2.5 shrink-0 rounded-full ring-2 ring-background"
-                            style={{ backgroundColor: `var(${cat.color})` }}
-                          />
-                          <div className="min-w-0">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectOne(cat.id)}
+                          className="mt-1 size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                          aria-label={`Seleccionar ${cat.name}`}
+                        />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              aria-hidden
+                              className="size-2.5 shrink-0 rounded-full ring-2 ring-background"
+                              style={{ backgroundColor: `var(${cat.color})` }}
+                            />
                             <p className="truncate text-sm font-medium text-foreground">
                               {cat.name}
                             </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground sm:hidden">
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium",
+                                isIncome
+                                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                                  : "border-border/80 bg-muted/60 text-muted-foreground",
+                              )}
+                            >
                               {isIncome ? "Ingreso" : "Gasto"}
-                            </p>
+                            </span>
+                            {blocked ? (
+                              <span className="tabular-nums">
+                                {txCount > 0 && `${txCount} ${txCount === 1 ? "mov." : "movs."}`}
+                                {txCount > 0 && svcCount > 0 && " · "}
+                                {svcCount > 0 && `${svcCount} ${svcCount === 1 ? "serv." : "servs."}`}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground/70">Sin uso</span>
+                            )}
+                            {budgetCount > 0 && (
+                              <span className="rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+                                {budgetCount} {budgetCount === 1 ? "presupuesto" : "presupuestos"}
+                              </span>
+                            )}
                           </div>
                         </div>
-                      </TableCell>
-
-                      {/* Type */}
-                      <TableCell className="hidden px-4 py-3 sm:table-cell">
-                        <span
+                      </div>
+                      <div className="inline-flex shrink-0 items-center gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => startEdit(cat)}
+                          aria-label={`Editar ${cat.name}`}
+                          className="text-muted-foreground hover:text-foreground"
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setToDelete(cat)}
+                          aria-label={`Eliminar ${cat.name}`}
+                          title={blocked ? getBlockedReason(cat.id) : `Eliminar ${cat.name}`}
                           className={cn(
-                            "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
-                            isIncome
-                              ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                              : "border-border/80 bg-muted/60 text-muted-foreground",
+                            "text-muted-foreground transition-colors",
+                            blocked
+                              ? "opacity-40 hover:text-muted-foreground"
+                              : "hover:text-destructive",
                           )}
                         >
-                          {isIncome ? "Ingreso" : "Gasto"}
-                        </span>
-                      </TableCell>
-
-                      {/* Usage count + subtle bar */}
-                      <TableCell className="px-4 py-3 text-right">
-                        {count === 0 ? (
-                          <span className="text-xs text-muted-foreground/70">Sin uso</span>
-                        ) : (
-                          <div className="ml-auto flex flex-col items-end gap-1.5">
-                            <span className="text-sm font-medium tabular-nums text-foreground">
-                              {count}{" "}
-                              <span className="text-xs font-normal text-muted-foreground">
-                                {count === 1 ? "mov." : "movs."}
-                              </span>
-                            </span>
-                            <div
-                              aria-hidden
-                              className="hidden h-1 w-20 overflow-hidden rounded-full bg-muted sm:block"
-                            >
-                              <div
-                                className="h-full rounded-full transition-all"
-                                style={{
-                                  width: `${Math.max(usageRatio, 8)}%`,
-                                  backgroundColor: `var(${cat.color})`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </TableCell>
-
-                      {/* Actions */}
-                      <TableCell className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-0.5">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => startEdit(cat)}
-                            aria-label={`Editar ${cat.name}`}
-                            className="text-muted-foreground transition-colors hover:text-foreground"
-                          >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => setToDelete(cat)}
-                            aria-label={`Eliminar ${cat.name}`}
-                            title={
-                              count > 0
-                                ? "No se puede eliminar: tiene movimientos asociados"
-                                : `Eliminar ${cat.name}`
-                            }
-                            className={cn(
-                              "text-muted-foreground transition-colors",
-                              count > 0
-                                ? "opacity-40 hover:text-muted-foreground"
-                                : "hover:text-destructive",
-                            )}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
                   )
                 })}
-              </TableBody>
-            </Table>
-          </div>
+              </div>
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden max-h-[60vh] overflow-y-auto sm:block">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
+                  <TableRow className="border-border/70 hover:bg-transparent">
+                    <TableHead className="h-10 w-10 px-4">
+                      <input
+                        ref={selectAllDesktopRef}
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={toggleSelectAll}
+                        className="size-4 cursor-pointer rounded border-border accent-primary"
+                        aria-label="Seleccionar todos"
+                      />
+                    </TableHead>
+                    <TableHead className="h-10 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("name")}
+                        className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                      >
+                        Categoría
+                        {renderSortIcon("name")}
+                      </button>
+                    </TableHead>
+                    <TableHead className="h-10 w-32 px-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Tipo
+                    </TableHead>
+                    <TableHead className="h-10 w-52 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("count")}
+                        className="ml-auto inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                      >
+                        Uso
+                        {renderSortIcon("count")}
+                      </button>
+                    </TableHead>
+                    <TableHead className="h-10 w-24 px-4 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Acciones
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+
+                <TableBody>
+                  {filtered.map((cat) => {
+                    const isEditing = editingId === cat.id
+                    const txCount = usageCountMap.get(cat.id) ?? 0
+                    const svcCount = serviceCountMap.get(cat.id) ?? 0
+                    const budgetCount = budgetCountMap.get(cat.id) ?? 0
+                    const totalUsage = txCount + svcCount
+                    const blocked = totalUsage > 0
+                    const usageRatio = stats.maxCount > 0 ? Math.round((totalUsage / stats.maxCount) * 100) : 0
+                    const isIncome = cat.kind === "income"
+                    const isSelected = selectedIds.has(cat.id)
+
+                    if (isEditing) {
+                      return (
+                        <TableRow
+                          key={cat.id}
+                          className="border-border/60 bg-muted/30 hover:bg-muted/30"
+                        >
+                          <TableCell colSpan={5} className="whitespace-normal p-4">
+                            <div className="space-y-3">
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                <Input
+                                  value={editName}
+                                  onChange={(e) => setEditName(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                                      e.preventDefault()
+                                      saveEdit()
+                                    } else if (e.key === "Escape") {
+                                      setEditingId(null)
+                                    }
+                                  }}
+                                  className="flex-1 bg-background"
+                                  placeholder="Nombre de la categoría"
+                                  autoFocus
+                                />
+                                <div className="flex items-center justify-end gap-2">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setEditingId(null)}
+                                  >
+                                    Cancelar
+                                  </Button>
+                                  <Button type="button" size="sm" onClick={saveEdit}>
+                                    Guardar
+                                  </Button>
+                                </div>
+                              </div>
+                              <ColorPicker value={editColor} onChange={setEditColor} />
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    }
+
+                    return (
+                      <TableRow
+                        key={cat.id}
+                        className={cn(
+                          "group border-border/60 transition-colors hover:bg-muted/40",
+                          isSelected && "bg-primary/5 hover:bg-primary/10",
+                        )}
+                      >
+                        {/* Checkbox */}
+                        <TableCell className="w-10 px-4 py-3">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectOne(cat.id)}
+                            className="size-4 cursor-pointer rounded border-border accent-primary"
+                            aria-label={`Seleccionar ${cat.name}`}
+                          />
+                        </TableCell>
+
+                        {/* Category identity */}
+                        <TableCell className="min-w-0 px-4 py-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              aria-hidden
+                              className="size-2.5 shrink-0 rounded-full ring-2 ring-background"
+                              style={{ backgroundColor: `var(${cat.color})` }}
+                            />
+                            <div className="flex min-w-0 items-center gap-2">
+                              <p className="truncate text-sm font-medium text-foreground">
+                                {cat.name}
+                              </p>
+                              {budgetCount > 0 && (
+                                <span
+                                  className="shrink-0 rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+                                  title={`Referenciada por ${budgetCount} ${budgetCount === 1 ? "presupuesto" : "presupuestos"}`}
+                                >
+                                  {budgetCount} {budgetCount === 1 ? "presupuesto" : "presupuestos"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
+
+                        {/* Type */}
+                        <TableCell className="px-4 py-3">
+                          <span
+                            className={cn(
+                              "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
+                              isIncome
+                                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                                : "border-border/80 bg-muted/60 text-muted-foreground",
+                            )}
+                          >
+                            {isIncome ? "Ingreso" : "Gasto"}
+                          </span>
+                        </TableCell>
+
+                        {/* Usage count + subtle bar */}
+                        <TableCell className="px-4 py-3 text-right">
+                          {!blocked ? (
+                            <span className="text-xs text-muted-foreground/70">Sin uso</span>
+                          ) : (
+                            <div className="ml-auto flex flex-col items-end gap-1.5">
+                              <span className="text-sm font-medium tabular-nums text-foreground">
+                                {txCount > 0 && (
+                                  <>
+                                    {txCount}{" "}
+                                    <span className="text-xs font-normal text-muted-foreground">
+                                      {txCount === 1 ? "mov." : "movs."}
+                                    </span>
+                                  </>
+                                )}
+                                {txCount > 0 && svcCount > 0 && (
+                                  <span className="mx-1 text-xs font-normal text-muted-foreground">·</span>
+                                )}
+                                {svcCount > 0 && (
+                                  <>
+                                    {svcCount}{" "}
+                                    <span className="text-xs font-normal text-muted-foreground">
+                                      {svcCount === 1 ? "serv." : "servs."}
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+                              <div
+                                aria-hidden
+                                className="h-1 w-20 overflow-hidden rounded-full bg-muted"
+                              >
+                                <div
+                                  className="h-full rounded-full transition-all"
+                                  style={{
+                                    width: `${Math.max(usageRatio, 8)}%`,
+                                    backgroundColor: `var(${cat.color})`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </TableCell>
+
+                        {/* Actions */}
+                        <TableCell className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-0.5">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => startEdit(cat)}
+                              aria-label={`Editar ${cat.name}`}
+                              className="text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => setToDelete(cat)}
+                              aria-label={`Eliminar ${cat.name}`}
+                              title={
+                                blocked
+                                  ? getBlockedReason(cat.id)
+                                  : `Eliminar ${cat.name}`
+                              }
+                              className={cn(
+                                "text-muted-foreground transition-colors",
+                                blocked
+                                  ? "opacity-40 hover:text-muted-foreground"
+                                  : "hover:text-destructive",
+                              )}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
 
         {/* Footer count */}
@@ -590,11 +951,26 @@ export default function CategoriasPage() {
         title="Eliminar categoría"
         description={
           toDelete
-            ? `¿Seguro que querés eliminar la categoría "${toDelete.name}"? Esta acción no se puede deshacer.`
+            ? (budgetCountMap.get(toDelete.id) ?? 0) > 0
+              ? `¿Seguro que querés eliminar la categoría "${toDelete.name}"? Está referenciada por ${budgetCountMap.get(toDelete.id)} ${budgetCountMap.get(toDelete.id) === 1 ? "presupuesto" : "presupuestos"}: al eliminarla se quitará de ellos (si un presupuesto queda sin categorías, pasará a ser Global). Esta acción no se puede deshacer.`
+              : `¿Seguro que querés eliminar la categoría "${toDelete.name}"? Esta acción no se puede deshacer.`
             : ""
         }
         confirmLabel="Eliminar"
         onConfirm={confirmDelete}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onOpenChange={setConfirmBulkDelete}
+        title="Eliminar categorías seleccionadas"
+        description={
+          affectedBudgetsCount > 0
+            ? `¿Seguro que querés eliminar ${effectiveSelectedIds.length} ${effectiveSelectedIds.length === 1 ? "categoría seleccionada" : "categorías seleccionadas"}? Las categorías vinculadas a ${affectedBudgetsCount} ${affectedBudgetsCount === 1 ? "presupuesto" : "presupuestos"} se quitarán de ellos (los presupuestos que queden sin categorías pasarán a ser Globales). Las que estén en uso por movimientos o servicios serán omitidas.`
+            : `¿Seguro que querés eliminar ${effectiveSelectedIds.length} ${effectiveSelectedIds.length === 1 ? "categoría seleccionada" : "categorías seleccionadas"}? Las que estén en uso por movimientos o servicios serán omitidas.`
+        }
+        confirmLabel={`Eliminar (${effectiveSelectedIds.length})`}
+        onConfirm={handleBulkDelete}
       />
     </div>
   )
