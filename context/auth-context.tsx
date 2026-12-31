@@ -20,6 +20,18 @@ interface AuthContextValue {
   logout: () => Promise<void>
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>
   setUserThemePalette: (palette: ThemePaletteId) => void
+  setUserEmail: (email: string) => void
+}
+
+const SERVICE_PROMPT_STORAGE_KEY = "mywallet_service_prompt_shown"
+
+function clearServicePromptFlag() {
+  if (typeof window === "undefined") return
+  try {
+    window.sessionStorage.removeItem(SERVICE_PROMPT_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -46,6 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const result = await loginAction(usernameInput, password)
     if (result.ok && result.user) {
       sessionStorage.setItem("mywallet_active_session", "1")
+      clearServicePromptFlag()
       setUser(result.user)
       return { ok: true as const }
     }
@@ -54,6 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     sessionStorage.removeItem("mywallet_active_session")
+    clearServicePromptFlag()
     await logoutAction()
     setUser(null)
   }, [])
@@ -63,6 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (result.ok) {
       // Force logout after a successful password change
       sessionStorage.removeItem("mywallet_active_session")
+      clearServicePromptFlag()
       await logoutAction()
       setUser(null)
       return { ok: true as const }
@@ -72,6 +87,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setUserThemePalette = useCallback((palette: ThemePaletteId) => {
     setUser((prev) => (prev ? { ...prev, themePalette: palette } : prev))
+  }, [])
+
+  const setUserEmail = useCallback((email: string) => {
+    setUser((prev) => (prev ? { ...prev, email } : prev))
   }, [])
 
   const username = user?.username ?? null
@@ -89,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         changePassword,
         setUserThemePalette,
+        setUserEmail,
       }}
     >
       {children}

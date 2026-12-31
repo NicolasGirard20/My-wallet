@@ -6,6 +6,7 @@ const {
   mockValidateUserLogin,
   mockChangeUserPassword,
   mockGetUserById,
+  mockUpdateUser,
   mockUpdateUserThemePalette,
 } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
@@ -13,6 +14,7 @@ const {
   mockValidateUserLogin: vi.fn(),
   mockChangeUserPassword: vi.fn(),
   mockGetUserById: vi.fn(),
+  mockUpdateUser: vi.fn(),
   mockUpdateUserThemePalette: vi.fn(),
 }))
 
@@ -28,6 +30,7 @@ vi.mock("@/app/service/auth.service", () => ({
 
 vi.mock("@/app/service/user.service", () => ({
   getUserById: mockGetUserById,
+  updateUser: mockUpdateUser,
   updateUserThemePalette: mockUpdateUserThemePalette,
 }))
 
@@ -42,6 +45,7 @@ import {
   getSessionAction,
   loginAction,
   logoutAction,
+  updateOwnEmailAction,
   updateThemePaletteAction,
 } from "@/app/actions/auth"
 
@@ -138,6 +142,55 @@ describe("app/actions/auth", () => {
       const res = await updateThemePaletteAction("paleta-que-no-existe")
       expect(res).toEqual({ ok: false, error: "Paleta de tema inválida" })
       expect(mockUpdateUserThemePalette).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("updateOwnEmailAction", () => {
+    it("rechaza si no está autorizado", async () => {
+      mockRequireSession.mockRejectedValue(new Error("No autorizado"))
+      const res = await updateOwnEmailAction("nuevo@example.com")
+      expect(res).toEqual({ ok: false, error: "No autorizado" })
+      expect(mockUpdateUser).not.toHaveBeenCalled()
+    })
+
+    it("rechaza un email vacío o con formato inválido", async () => {
+      mockRequireSession.mockResolvedValue({ userId: 7 })
+      expect(await updateOwnEmailAction("")).toEqual({ ok: false, error: "Email inválido" })
+      expect(await updateOwnEmailAction("no-es-un-email")).toEqual({
+        ok: false,
+        error: "Email inválido",
+      })
+      expect(mockUpdateUser).not.toHaveBeenCalled()
+    })
+
+    it("devuelve error claro si el email ya está registrado por otro usuario", async () => {
+      mockRequireSession.mockResolvedValue({ userId: 7 })
+      mockUpdateUser.mockRejectedValue(new Error("El email ya está registrado por otro usuario"))
+
+      const res = await updateOwnEmailAction("duplicado@example.com")
+      expect(mockUpdateUser).toHaveBeenCalledWith(7, { email: "duplicado@example.com" })
+      expect(res).toEqual({
+        ok: false,
+        error: "El email ya está registrado por otro usuario",
+      })
+    })
+
+    it("actualiza el email del usuario autenticado y devuelve el usuario actualizado", async () => {
+      const updatedUser = {
+        id: 7,
+        username: "nico",
+        name: "Nico",
+        email: "nuevo@example.com",
+        role: "user" as const,
+        themePalette: "default" as const,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }
+      mockRequireSession.mockResolvedValue({ userId: 7 })
+      mockUpdateUser.mockResolvedValue(updatedUser)
+
+      const res = await updateOwnEmailAction("  nuevo@example.com  ")
+      expect(mockUpdateUser).toHaveBeenCalledWith(7, { email: "nuevo@example.com" })
+      expect(res).toEqual({ ok: true, user: updatedUser })
     })
   })
 

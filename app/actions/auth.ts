@@ -5,7 +5,7 @@ import {
   validateUserLogin,
   changeUserPassword,
 } from "@/app/service/auth.service"
-import { getUserById, updateUserThemePalette } from "@/app/service/user.service"
+import { getUserById, updateUser, updateUserThemePalette } from "@/app/service/user.service"
 import {
   DEFAULT_THEME_PALETTE,
   isValidThemePalette,
@@ -100,6 +100,47 @@ export async function updateThemePaletteAction(
     }
     logger.error("updateThemePaletteAction failed:", error)
     return { ok: false, error: "Error al actualizar la paleta de tema" }
+  }
+}
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export async function updateOwnEmailAction(
+  email: string,
+): Promise<{ ok: boolean; user?: User; error?: string }> {
+  try {
+    const session = await requireSession()
+    const normalizedEmail = typeof email === "string" ? email.trim() : ""
+
+    if (!normalizedEmail || !EMAIL_REGEX.test(normalizedEmail)) {
+      return { ok: false, error: "Email inválido" }
+    }
+
+    const user = await updateUser(session.userId, { email: normalizedEmail })
+    return { ok: true, user }
+  } catch (error) {
+    if (error instanceof Error) {
+      if (error.message === "No autorizado") {
+        return { ok: false, error: "No autorizado" }
+      }
+      if (
+        error.message === "El email ya está registrado por otro usuario" ||
+        error.message === "Email inválido" ||
+        error.message === "Usuario no encontrado"
+      ) {
+        return { ok: false, error: error.message }
+      }
+    }
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "P2002"
+    ) {
+      return { ok: false, error: "El email ya está registrado por otro usuario" }
+    }
+    logger.error("updateOwnEmailAction failed:", error)
+    return { ok: false, error: "Error al actualizar el email" }
   }
 }
 
