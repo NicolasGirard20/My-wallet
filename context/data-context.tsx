@@ -3,19 +3,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useAuth } from "@/context/auth-context"
 import { useCurrency } from "@/context/currency-context"
-import { getCategoriesAction, createCategoryAction, updateCategoryAction, deleteCategoryAction } from "@/app/actions/categories"
+import { getCategoriesAction, createCategoryAction, updateCategoryAction, deleteCategoryAction, deleteCategoriesAction } from "@/app/actions/categories"
 import {
   getTransactionsAction,
   createTransactionAction,
   importTransactionsAction,
   updateTransactionAction,
   deleteTransactionAction,
+  deleteTransactionsAction,
 } from "@/app/actions/transactions"
 import {
   getSavingGoalsAction,
   createSavingGoalAction,
   updateSavingGoalAction,
   deleteSavingGoalAction,
+  deleteSavingGoalsAction,
 } from "@/app/actions/savings"
 import {
   getInvestmentsAction,
@@ -34,6 +36,7 @@ import {
   createAccountTransferAction,
   getAccountTransfersAction,
   deleteAccountTransferAction,
+  deleteAccountTransfersAction,
 } from "@/app/actions/checking-accounts"
 import {
   getBudgetsAction,
@@ -41,14 +44,34 @@ import {
   updateBudgetAction,
   deleteBudgetAction,
 } from "@/app/actions/budgets"
+import {
+  getServicesAction,
+  getDueServicesAction,
+  createServiceAction,
+  updateServiceAction,
+  toggleServiceActiveAction,
+  deleteServiceAction,
+  payServiceCycleAction,
+  type CreateServiceActionResult,
+} from "@/app/actions/services"
+import type {
+  CreateServiceInput,
+  PayServiceCycleInput,
+  PayServiceCycleResult,
+  ServiceWithPayments,
+  UpdateServiceInput,
+} from "@/app/service/service.service"
 import type {
   Budget,
+  BulkDeleteResult,
   Category,
   CheckingAccount,
   AccountTransfer,
   Investment,
   InvestmentContribution,
   SavingGoal,
+  Service,
+  ServiceCycle,
   Transaction,
   TransactionKind,
   Currency,
@@ -75,6 +98,7 @@ interface DataContextValue {
   importTransactions: (txs: Array<Omit<Transaction, "id" | "currency"> & { currency?: Currency; checkingAccountId?: number | null }>) => Promise<void>
   updateTransaction: (id: number, tx: Partial<Omit<Transaction, "id" | "currency"> & { currency?: Currency; checkingAccountId?: number | null }>) => Promise<void>
   deleteTransaction: (id: number) => Promise<void>
+  deleteTransactions: (ids: number[]) => Promise<void>
 
   addCheckingAccount: (data: {
     name: string
@@ -113,11 +137,13 @@ interface DataContextValue {
     description?: string
   }) => Promise<AccountTransfer>
   deleteTransfer: (id: number) => Promise<void>
+  deleteAccountTransfers: (ids: number[]) => Promise<void>
   refreshCheckingAccounts: () => Promise<void>
 
   addCategory: (name: string, kind: TransactionKind, color: string) => Promise<Category>
   updateCategory: (id: number, name: string, color: string) => Promise<void>
   deleteCategory: (id: number) => Promise<void>
+  deleteCategories: (ids: number[]) => Promise<BulkDeleteResult>
   categoriesByKind: (kind: TransactionKind) => Category[]
   getCategory: (id: number) => Category | undefined
 
@@ -128,6 +154,7 @@ interface DataContextValue {
     explicitCheckingAccountId?: number | null,
   ) => Promise<void>
   deleteSaving: (id: number) => Promise<void>
+  deleteSavings: (ids: number[]) => Promise<void>
 
   addInvestment: (inv: Omit<Investment, "id" | "invested" | "contributions" | "createdAt" | "currency"> & { currency?: Currency; checkingAccountId?: number | null }) => Promise<void>
   updateInvestment: (id: number, inv: Partial<Pick<Investment, "name" | "description" | "currentValue" | "checkingAccountId">>) => Promise<void>
@@ -141,6 +168,15 @@ interface DataContextValue {
   addBudget: (data: Omit<Budget, "id">) => Promise<Budget>
   updateBudget: (id: number, data: Partial<Omit<Budget, "id">>) => Promise<Budget>
   deleteBudget: (id: number) => Promise<void>
+
+  services: Service[]
+  dueServiceCycles: ServiceCycle[]
+  addService: (data: CreateServiceInput) => Promise<CreateServiceActionResult>
+  updateService: (id: number, data: UpdateServiceInput) => Promise<ServiceWithPayments>
+  toggleServiceActive: (id: number, isActive: boolean) => Promise<ServiceWithPayments>
+  deleteService: (id: number) => Promise<void>
+  payServiceCycle: (input: Omit<PayServiceCycleInput, "userId">) => Promise<PayServiceCycleResult>
+  refreshServices: () => Promise<void>
 }
 
 const DataContext = createContext<DataContextValue | null>(null)
@@ -155,6 +191,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [rawCheckingAccounts, setRawCheckingAccounts] = useState<CheckingAccount[]>([])
   const [accountTransfers, setAccountTransfers] = useState<AccountTransfer[]>([])
   const [budgets, setBudgets] = useState<Budget[]>([])
+  const [services, setServices] = useState<Service[]>([])
+  const [dueServiceCycles, setDueServiceCycles] = useState<ServiceCycle[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<number | "all">("all")
   const [loading, setLoading] = useState(false)
   const loadedRef = useRef(false)
@@ -196,7 +234,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const loadAllData = useCallback(async () => {
     setLoading(true)
     try {
-      const [cats, txs, sav, invs, accs, trs, bdgs] = await Promise.all([
+      const [cats, txs, sav, invs, accs, trs, bdgs, svcs, due] = await Promise.all([
         getCategoriesAction(),
         getTransactionsAction(),
         getSavingGoalsAction(),
@@ -204,6 +242,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         getCheckingAccountsAction(),
         getAccountTransfersAction(),
         getBudgetsAction(),
+        getServicesAction(),
+        getDueServicesAction(),
       ])
       setCategories(cats)
       setTransactions(txs)
@@ -212,6 +252,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setRawCheckingAccounts(accs)
       setAccountTransfers(trs)
       setBudgets(bdgs)
+      setServices(svcs)
+      setDueServiceCycles(due)
     } catch (error) {
       logger.error("loadAllData failed:", error)
     } finally {
@@ -230,6 +272,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setRawCheckingAccounts([])
       setAccountTransfers([])
       setBudgets([])
+      setServices([])
+      setDueServiceCycles([])
       loadedRef.current = false
       return
     }
@@ -337,16 +381,38 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const deleteTransaction = useCallback(async (id: number) => {
     await deleteTransactionAction(id)
-    const [txs, freshAccs, sav, invs] = await Promise.all([
+    const [txs, freshAccs, sav, invs, svcs, due] = await Promise.all([
       getTransactionsAction(),
       getCheckingAccountsAction(),
       getSavingGoalsAction(),
       getInvestmentsAction(),
+      getServicesAction(),
+      getDueServicesAction(),
     ])
     setTransactions(txs)
     setRawCheckingAccounts(freshAccs)
     setSavings(sav)
     setInvestments(invs)
+    setServices(svcs)
+    setDueServiceCycles(due)
+  }, [])
+
+  const deleteTransactions = useCallback(async (ids: number[]) => {
+    await deleteTransactionsAction(ids)
+    const [txs, freshAccs, sav, invs, svcs, due] = await Promise.all([
+      getTransactionsAction(),
+      getCheckingAccountsAction(),
+      getSavingGoalsAction(),
+      getInvestmentsAction(),
+      getServicesAction(),
+      getDueServicesAction(),
+    ])
+    setTransactions(txs)
+    setRawCheckingAccounts(freshAccs)
+    setSavings(sav)
+    setInvestments(invs)
+    setServices(svcs)
+    setDueServiceCycles(due)
   }, [])
 
   const addCheckingAccount = useCallback(
@@ -395,6 +461,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [refreshCheckingAccounts],
   )
 
+  const deleteAccountTransfers = useCallback(
+    async (ids: number[]) => {
+      await deleteAccountTransfersAction(ids)
+      await refreshCheckingAccounts()
+    },
+    [refreshCheckingAccounts],
+  )
+
   const addCategory = useCallback(async (name: string, kind: TransactionKind, color: string) => {
     const created = await createCategoryAction({ name, kind, color })
     const cats = await getCategoriesAction()
@@ -410,10 +484,27 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const deleteCategory = useCallback(async (id: number) => {
     await deleteCategoryAction(id)
-    const cats = await getCategoriesAction()
+    const [cats, txs, bdgs] = await Promise.all([
+      getCategoriesAction(),
+      getTransactionsAction(),
+      getBudgetsAction(),
+    ])
     setCategories(cats)
-    const txs = await getTransactionsAction()
     setTransactions(txs)
+    setBudgets(bdgs)
+  }, [])
+
+  const deleteCategories = useCallback(async (ids: number[]): Promise<BulkDeleteResult> => {
+    const result = await deleteCategoriesAction(ids)
+    const [cats, txs, bdgs] = await Promise.all([
+      getCategoriesAction(),
+      getTransactionsAction(),
+      getBudgetsAction(),
+    ])
+    setCategories(cats)
+    setTransactions(txs)
+    setBudgets(bdgs)
+    return result
   }, [])
 
   const categoriesByKind = useCallback(
@@ -475,6 +566,18 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const deleteSaving = useCallback(async (id: number) => {
     await deleteSavingGoalAction(id)
+    const [sav, txs, accs] = await Promise.all([
+      getSavingGoalsAction(),
+      getTransactionsAction(),
+      getCheckingAccountsAction(),
+    ])
+    setSavings(sav)
+    setTransactions(txs)
+    setRawCheckingAccounts(accs)
+  }, [])
+
+  const deleteSavings = useCallback(async (ids: number[]) => {
+    await deleteSavingGoalsAction(ids)
     const [sav, txs, accs] = await Promise.all([
       getSavingGoalsAction(),
       getTransactionsAction(),
@@ -599,6 +702,68 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setBudgets(bdgs)
   }, [])
 
+  const refreshServices = useCallback(async () => {
+    const [svcs, due] = await Promise.all([
+      getServicesAction(),
+      getDueServicesAction(),
+    ])
+    setServices(svcs)
+    setDueServiceCycles(due)
+  }, [])
+
+  const addService = useCallback(
+    async (data: CreateServiceInput): Promise<CreateServiceActionResult> => {
+      const created = await createServiceAction(data)
+      await refreshServices()
+      return created
+    },
+    [refreshServices],
+  )
+
+  const updateService = useCallback(
+    async (id: number, data: UpdateServiceInput): Promise<ServiceWithPayments> => {
+      const updated = await updateServiceAction(id, data)
+      await refreshServices()
+      return updated
+    },
+    [refreshServices],
+  )
+
+  const toggleServiceActive = useCallback(
+    async (id: number, isActive: boolean): Promise<ServiceWithPayments> => {
+      const updated = await toggleServiceActiveAction(id, isActive)
+      await refreshServices()
+      return updated
+    },
+    [refreshServices],
+  )
+
+  const deleteService = useCallback(
+    async (id: number) => {
+      await deleteServiceAction(id)
+      await refreshServices()
+    },
+    [refreshServices],
+  )
+
+  const payServiceCycle = useCallback(
+    async (input: Omit<PayServiceCycleInput, "userId">): Promise<PayServiceCycleResult> => {
+      const result = await payServiceCycleAction(input)
+      const [svcs, due, txs, accs] = await Promise.all([
+        getServicesAction(),
+        getDueServicesAction(),
+        getTransactionsAction(),
+        getCheckingAccountsAction(),
+      ])
+      setServices(svcs)
+      setDueServiceCycles(due)
+      setTransactions(txs)
+      setRawCheckingAccounts(accs)
+      return result
+    },
+    [],
+  )
+
   const value = useMemo<DataContextValue>(
     () => ({
       loading,
@@ -618,24 +783,36 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       addBudget,
       updateBudget,
       deleteBudget,
+      services,
+      dueServiceCycles,
+      addService,
+      updateService,
+      toggleServiceActive,
+      deleteService,
+      payServiceCycle,
+      refreshServices,
       addTransaction,
       importTransactions,
       updateTransaction,
       deleteTransaction,
+      deleteTransactions,
       addCheckingAccount,
       updateCheckingAccount,
       deleteCheckingAccount,
       createTransfer,
       deleteTransfer,
+      deleteAccountTransfers,
       refreshCheckingAccounts,
       addCategory,
       updateCategory,
       deleteCategory,
+      deleteCategories,
       categoriesByKind,
       getCategory,
       addSaving,
       updateSaving,
       deleteSaving,
+      deleteSavings,
       addInvestment,
       updateInvestment,
       deleteInvestment,
@@ -659,24 +836,36 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       addBudget,
       updateBudget,
       deleteBudget,
+      services,
+      dueServiceCycles,
+      addService,
+      updateService,
+      toggleServiceActive,
+      deleteService,
+      payServiceCycle,
+      refreshServices,
       addTransaction,
       importTransactions,
       updateTransaction,
       deleteTransaction,
+      deleteTransactions,
       addCheckingAccount,
       updateCheckingAccount,
       deleteCheckingAccount,
       createTransfer,
       deleteTransfer,
+      deleteAccountTransfers,
       refreshCheckingAccounts,
       addCategory,
       updateCategory,
       deleteCategory,
+      deleteCategories,
       categoriesByKind,
       getCategory,
       addSaving,
       updateSaving,
       deleteSaving,
+      deleteSavings,
       addInvestment,
       updateInvestment,
       deleteInvestment,
