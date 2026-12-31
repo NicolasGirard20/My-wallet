@@ -25,7 +25,7 @@ export function FloatingCalculator() {
             size="icon"
             title="Calculadora"
             aria-label="Calculadora"
-            className="fixed bottom-6 right-6 z-40 size-12 rounded-full bg-primary text-primary-foreground shadow-lg transition-all hover:scale-105 hover:bg-primary/90 active:scale-95"
+            className="fixed bottom-24 right-4 z-40 size-12 rounded-full bg-primary text-primary-foreground shadow-lg transition-all hover:scale-105 hover:bg-primary/90 active:scale-95 lg:bottom-6 lg:right-6"
           >
             {open ? <X className="size-5" /> : <Calculator className="size-5" />}
           </Button>

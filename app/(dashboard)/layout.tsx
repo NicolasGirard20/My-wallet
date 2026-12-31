@@ -10,6 +10,8 @@ import { useData } from "@/context/data-context"
 import { Sidebar } from "@/components/layout/sidebar"
 import { MobileNav } from "@/components/layout/mobile-nav"
 import { CheckingAccountSelector } from "@/components/layout/checking-account-selector"
+import { CurrencyToggle } from "@/components/layout/currency-toggle"
+import { AccountMenu } from "@/components/layout/account-menu"
 import { FloatingQuickCreate } from "@/components/layout/floating-quick-create"
 import { FloatingCalculator } from "@/components/calculator/floating-calculator"
 import { ServiceDuePrompt } from "@/components/servicios/service-due-prompt"
@@ -58,9 +60,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Top panel header */}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-background/95 px-4 py-2.5 backdrop-blur">
           <div className="flex items-center gap-2 sm:gap-3">
-            <div className="lg:hidden">
-              <MobileNav />
-            </div>
             <span className="flex items-center gap-2 font-semibold lg:hidden">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <Wallet className="size-4" />
@@ -70,14 +69,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-2 md:flex lg:hidden">
+              <CurrencyToggle orientation="horizontal" showRate={false} />
+              <AccountMenu align="end" />
+            </div>
             <CheckingAccountSelector />
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
+        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8">
           {children}
         </main>
       </div>
+      <MobileNav />
       <FloatingQuickCreate />
       <FloatingCalculator />
       <ServiceDuePrompt />

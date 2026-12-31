@@ -179,6 +179,135 @@ export function monthlySeriesCrossCurrency(
   return points
 }
 
+export type ChartGranularity = "day" | "week" | "month"
+
+export interface SeriesPoint {
+  label: string
+  key: string
+  income: number
+  expense: number
+}
+
+function parseIsoDateUTC(iso: string): Date {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1, d))
+}
+
+function toIsoDateKey(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
+}
+
+function getMondayUTC(d: Date): Date {
+  const copy = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+  const dayOfWeek = copy.getUTCDay()
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek
+  copy.setUTCDate(copy.getUTCDate() + diffToMonday)
+  return copy
+}
+
+function formatDayLabel(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}`
+}
+
+export function incomeExpenseSeriesCrossCurrency(
+  transactions: Transaction[],
+  convert: ConvertFn,
+  options: { granularity: ChartGranularity; count?: number; from?: string; to?: string },
+  categories?: Category[],
+): SeriesPoint[] {
+  const { granularity, from, to, count } = options
+
+  if (granularity === "month") {
+    return monthlySeriesCrossCurrency(transactions, convert, { count, from, to }, categories).map(
+      (p) => ({
+        key: p.key,
+        label: p.month,
+        income: p.income,
+        expense: p.expense,
+      }),
+    )
+  }
+
+  const points: SeriesPoint[] = []
+  const now = new Date()
+  const todayUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+
+  if (granularity === "day") {
+    let start: Date
+    let end: Date
+    if (from && to) {
+      start = parseIsoDateUTC(from)
+      end = parseIsoDateUTC(to)
+    } else {
+      const days = count ?? 30
+      end = todayUTC
+      start = new Date(todayUTC)
+      start.setUTCDate(start.getUTCDate() - (days - 1))
+    }
+
+    const cursor = new Date(start)
+    while (cursor <= end) {
+      points.push({
+        key: toIsoDateKey(cursor),
+        label: formatDayLabel(cursor),
+        income: 0,
+        expense: 0,
+      })
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
+    }
+
+    const index = new Map(points.map((p) => [p.key, p]))
+    for (const t of transactions) {
+      if (isSavingsOrInvestmentTransaction(t, categories)) continue
+      const key = t.date.slice(0, 10)
+      const point = index.get(key)
+      if (!point) continue
+      const converted = convert(t.amount, t.currency)
+      if (t.kind === "income") point.income += converted
+      else point.expense += converted
+    }
+    return points
+  }
+
+  // granularity === "week"
+  let startMonday: Date
+  let endMonday: Date
+  if (from && to) {
+    startMonday = getMondayUTC(parseIsoDateUTC(from))
+    endMonday = getMondayUTC(parseIsoDateUTC(to))
+  } else {
+    const weeks = count ?? 8
+    endMonday = getMondayUTC(todayUTC)
+    startMonday = new Date(endMonday)
+    startMonday.setUTCDate(startMonday.getUTCDate() - (weeks - 1) * 7)
+  }
+
+  const cursor = new Date(startMonday)
+  while (cursor <= endMonday) {
+    points.push({
+      key: toIsoDateKey(cursor),
+      label: formatDayLabel(cursor),
+      income: 0,
+      expense: 0,
+    })
+    cursor.setUTCDate(cursor.getUTCDate() + 7)
+  }
+
+  const index = new Map(points.map((p) => [p.key, p]))
+  for (const t of transactions) {
+    if (isSavingsOrInvestmentTransaction(t, categories)) continue
+    const key = toIsoDateKey(getMondayUTC(parseIsoDateUTC(t.date)))
+    const point = index.get(key)
+    if (!point) continue
+    const converted = convert(t.amount, t.currency)
+    if (t.kind === "income") point.income += converted
+    else point.expense += converted
+  }
+  return points
+}
+
 export function categoryBreakdownCrossCurrency(
   transactions: Transaction[],
   categories: Category[],

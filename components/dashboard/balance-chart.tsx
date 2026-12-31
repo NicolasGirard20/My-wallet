@@ -9,14 +9,14 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart"
 import { useCurrency } from "@/context/currency-context"
-import type { MonthlyPoint } from "@/lib/selectors"
+import type { SeriesPoint } from "@/lib/selectors"
 
 const chartConfig = {
   income: { label: "Ingresos", color: "var(--chart-1)" },
   expense: { label: "Gastos", color: "var(--chart-3)" },
 } satisfies ChartConfig
 
-export function BalanceChart({ data }: { data: MonthlyPoint[] }) {
+export function BalanceChart({ data }: { data: SeriesPoint[] }) {
   const { format } = useCurrency()
 
   return (
@@ -33,7 +33,7 @@ export function BalanceChart({ data }: { data: MonthlyPoint[] }) {
           </linearGradient>
         </defs>
         <CartesianGrid vertical={false} />
-        <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={20} />
         <ChartTooltip
           content={
             <ChartTooltipContent

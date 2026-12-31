@@ -15,9 +15,10 @@ import { useData } from "@/context/data-context"
 import {
   categoryBreakdownCrossCurrency,
   computeConsolidatedBalance,
+  incomeExpenseSeriesCrossCurrency,
   isSavingsOrInvestmentTransaction,
-  monthlySeriesCrossCurrency,
   totalsCrossCurrency,
+  type ChartGranularity,
 } from "@/lib/selectors"
 import { formatDate } from "@/lib/format"
 import { navItems } from "@/lib/nav"
@@ -30,6 +31,13 @@ import { BalanceChart } from "@/components/dashboard/balance-chart"
 import { CategoryChart } from "@/components/dashboard/category-chart"
 import { AmountDisplay } from "@/components/shared/amount-display"
 import { CategoryBadge } from "@/components/shared/category-badge"
+import { cn } from "@/lib/utils"
+
+const GRANULARITY_OPTIONS: { value: ChartGranularity; label: string }[] = [
+  { value: "day", label: "Día" },
+  { value: "week", label: "Semana" },
+  { value: "month", label: "Mes" },
+]
 
 export default function InicioPage() {
   const {
@@ -46,6 +54,7 @@ export default function InicioPage() {
   } = useData()
   const { currency, convert, rate, dollarType } = useCurrency()
   const [period, setPeriod] = useState<PeriodFilterValue>({ mode: "total" })
+  const [chartGranularity, setChartGranularity] = useState<ChartGranularity>("day")
 
   const currentTxs = selectedAccountId === "all" ? allTransactions : transactions
 
@@ -80,11 +89,20 @@ export default function InicioPage() {
       }),
     [checkingAccounts, selectedAccountId, rangedTransactions, rangedTransfers, categories, convert],
   )
-  const monthly = monthlySeriesCrossCurrency(
-    rangedTransactions,
-    convert,
-    inRange ? { from: period.from, to: period.to } : { count: 6 },
-    categories,
+  const chartSeries = useMemo(
+    () =>
+      incomeExpenseSeriesCrossCurrency(
+        rangedTransactions,
+        convert,
+        inRange
+          ? { granularity: chartGranularity, from: period.from, to: period.to }
+          : {
+              granularity: chartGranularity,
+              count: chartGranularity === "day" ? 30 : chartGranularity === "week" ? 8 : 6,
+            },
+        categories,
+      ),
+    [rangedTransactions, convert, inRange, chartGranularity, period, categories],
   )
   const expenseSlices = categoryBreakdownCrossCurrency(
     rangedTransactions, categories, "expense", convert,
@@ -149,8 +167,70 @@ export default function InicioPage() {
         actions={<PeriodFilter value={period} onChange={setPeriod} />}
       />
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Stats — Mobile: single compact card (Propuesta 1) */}
+      <Card className="gap-0 overflow-hidden py-0 sm:hidden">
+        <div className="flex flex-col gap-1.5 border-b border-border/70 bg-primary/5 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Balance total</span>
+            <span className="flex size-7 items-center justify-center rounded-lg bg-background/80 text-foreground">
+              <Wallet className="size-3.5" />
+            </span>
+          </div>
+          <AmountDisplay value={balance} className="text-2xl font-semibold tracking-tight tabular-nums" />
+        </div>
+
+        <div className="grid grid-cols-2 divide-x divide-border/70 border-b border-border/70">
+          <div className="flex min-w-0 flex-col gap-1 px-4 py-3">
+            <div className="flex items-center gap-1.5">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                <ArrowUpRight className="size-3" />
+              </span>
+              <span className="truncate text-xs font-medium text-muted-foreground">Ingresos</span>
+            </div>
+            <AmountDisplay
+              value={income}
+              kind="income"
+              className="truncate text-base font-semibold tabular-nums"
+            />
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-1 px-4 py-3">
+            <div className="flex items-center gap-1.5">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-destructive/10 text-destructive">
+                <ArrowDownLeft className="size-3" />
+              </span>
+              <span className="truncate text-xs font-medium text-muted-foreground">Gastos</span>
+            </div>
+            <AmountDisplay
+              value={expense}
+              kind="expense"
+              className="truncate text-base font-semibold tabular-nums"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-b border-border/70 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+              <PiggyBank className="size-3.5" />
+            </span>
+            <span className="truncate text-xs font-medium text-muted-foreground">
+              Ahorros + Inversiones
+            </span>
+          </div>
+          <AmountDisplay
+            value={inRange ? periodSavingsAndInvestments : totalSaved + invValue}
+            className="shrink-0 text-base font-semibold tabular-nums"
+          />
+        </div>
+
+        <div className="bg-muted/40 px-4 py-2 text-[11px] text-muted-foreground">
+          {periodLabel} · USD + ARS convertidos
+        </div>
+      </Card>
+
+      {/* Stats — Tablet & Desktop */}
+      <div className="hidden sm:grid sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           title="Balance total"
           value={balance}
@@ -183,16 +263,45 @@ export default function InicioPage() {
       {/* Charts */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Ingresos vs Gastos</CardTitle>
-            <CardDescription>
-              {inRange
-                ? `Evolución mensual del período · ${periodLabel}`
-                : "Evolución de los últimos 6 meses"} · USD + ARS convertidos a {currencyLabel}
-            </CardDescription>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex flex-col gap-1">
+              <CardTitle>Ingresos vs Gastos</CardTitle>
+              <CardDescription>
+                {inRange
+                  ? `Evolución ${chartGranularity === "day" ? "diaria" : chartGranularity === "week" ? "semanal" : "mensual"} del período · ${periodLabel}`
+                  : chartGranularity === "day"
+                    ? "Evolución de los últimos 30 días"
+                    : chartGranularity === "week"
+                      ? "Evolución de las últimas 8 semanas"
+                      : "Evolución de los últimos 6 meses"}{" "}
+                · USD + ARS convertidos a {currencyLabel}
+              </CardDescription>
+            </div>
+            <div
+              role="group"
+              aria-label="Agrupación del gráfico"
+              className="inline-flex w-fit shrink-0 items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+            >
+              {GRANULARITY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setChartGranularity(opt.value)}
+                  aria-pressed={chartGranularity === opt.value}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                    chartGranularity === opt.value
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </CardHeader>
           <CardContent>
-            <BalanceChart data={monthly} />
+            <BalanceChart data={chartSeries} />
           </CardContent>
         </Card>
 

@@ -26,10 +26,12 @@ export function CurrencyToggle({
   className,
   orientation = "vertical",
   showRate = true,
+  dropdownAlign = "start",
 }: {
   className?: string
   orientation?: "vertical" | "horizontal"
   showRate?: boolean
+  dropdownAlign?: "start" | "end"
 }) {
   const {
     currency,
@@ -116,7 +118,7 @@ export function CurrencyToggle({
               }}
             />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-80">
+          <DropdownMenuContent align={dropdownAlign} className="w-[min(20rem,calc(100vw-2rem))]">
             <DropdownMenuGroup>
               <DropdownMenuLabel className="flex flex-col gap-0.5">
                 <span className="font-medium text-foreground">Tipo de dólar</span>
